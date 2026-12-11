@@ -65,6 +65,13 @@ export class IndexedDbStore implements PortfolioStore {
     await done(tx);
   }
 
+  async putRecords(records: PortfolioRecord[]): Promise<void> {
+    const tx = this.db.transaction(RECORDS, 'readwrite');
+    const store = tx.objectStore(RECORDS);
+    for (const r of records) store.put({ ...r, updatedAt: nowStamp() });
+    await done(tx);
+  }
+
   async deleteRecord(id: string): Promise<void> {
     const tx = this.db.transaction(RECORDS, 'readwrite');
     tx.objectStore(RECORDS).delete(id);

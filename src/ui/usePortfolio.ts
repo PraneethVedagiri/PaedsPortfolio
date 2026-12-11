@@ -10,6 +10,7 @@ export interface Portfolio {
   records: PortfolioRecord[];
   saveSettings(s: Settings): Promise<void>;
   putRecord(r: PortfolioRecord): Promise<void>;
+  putRecords(r: PortfolioRecord[]): Promise<void>;
   deleteRecord(id: string): Promise<void>;
   deleteAll(): Promise<void>;
   exportBackup(): Promise<Backup>;
@@ -52,6 +53,10 @@ export function usePortfolio(): Portfolio {
     },
     async putRecord(r) {
       await need().putRecord(r);
+      await reload(need());
+    },
+    async putRecords(rs) {
+      await need().putRecords(rs);
       await reload(need());
     },
     async deleteRecord(id) {

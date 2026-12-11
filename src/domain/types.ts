@@ -86,6 +86,14 @@ export interface MsfDetails {
   compositionOk: TriState;
 }
 
+/** A free-text field kept on this device only, after the de-identification guard. */
+export interface EventText {
+  /** The field's label, e.g. "Initial reflections". */
+  label: string;
+  /** Redacted text: identifying details replaced with [NAME], [PLACE] and similar. */
+  text: string;
+}
+
 export interface EvidenceEvent extends BaseRecord {
   kind: 'event';
   type: EventType;
@@ -99,6 +107,12 @@ export interface EvidenceEvent extends BaseRecord {
   assessorIsConsultant: TriState;
   dops?: DopsDetails;
   msf?: MsfDetails;
+  /** Where the entry came from. Missing means typed by hand. */
+  origin?: 'manual' | 'pdf';
+  /** Fingerprint of an imported entry, so uploading a newer PDF does not duplicate it. */
+  importKey?: string;
+  /** Free-text fields from the PDF, redacted by the guard. Never sent anywhere. */
+  texts?: EventText[];
 }
 
 export const COURSE_TYPES = ['NLS', 'APLS', 'EPALS', 'SAFEGUARDING_L3'] as const;
@@ -161,4 +175,8 @@ export interface Settings extends BaseRecord {
   cctDate?: IsoDate;
   /** Weeks before ARCP when an unmet requirement turns from Behind/On track to Missing. */
   missingWindowWeeks: number;
+  /** The last Kaizen PDF imported, for the data freshness line. */
+  lastImport?: { generatedOn?: IsoDate; importedAt: string; events: number };
+  /** Words the trainee marked "Not identifying", so the guard does not flag them again. */
+  guardAllowList?: string[];
 }

@@ -27,8 +27,15 @@ real portfolio content in this repository: tests use made-up fixture data only.
   the generic specialty capabilities are listed too.
 - **Settings**: download backup, restore backup, delete all data, rulebook sources.
 
-Not yet: Kaizen PDF import, the de-identification guard, free-text reflections, the
-keyword matcher and the in-browser model. See the build spec.
+- **Import PDF**: reads the Kaizen "All ePortfolio Report" PDF on the device with PDF.js.
+  Names, GMC numbers and Location lines are dropped as it is read. A review screen shows
+  every entry found, with unrecognised ones at the top. Before any free text is kept, the
+  de-identification guard flags likely names, places, dates of birth, NHS numbers,
+  postcodes and similar. Each alert must be redacted or marked "Not identifying".
+  Safeguarding CbDs get a stricter check and always need reading. Re-importing a newer
+  PDF skips entries already imported.
+
+Not yet: the keyword matcher and the in-browser model (phase 5).
 
 ## Where things live
 
@@ -39,6 +46,9 @@ keyword matcher and the in-browser model. See the build spec.
 | Capability code reading (`KC2`, `KC3.3`) | `src/domain/capabilities.ts` |
 | Learning outcome and key capability wording (generated from the RCPCH PDFs) | `src/rules/syllabus-*.ts`, `scripts/syllabus/` |
 | Copy gap summary and its safety check | `src/domain/gapSummary.ts` |
+| Kaizen PDF reading rules (edit this when Kaizen's layout changes) | `src/import/kaizenRules.ts` |
+| De-identification guard and its word lists | `src/privacy/` |
+| Made-up sample report used in tests | `src/test/kaizenSample.ts`, `test-fixtures/` (`node scripts/make-sample-pdf.ts`) |
 | Storage (the only module that saves anything) | `src/storage/` |
 | Screens | `src/ui/` |
 

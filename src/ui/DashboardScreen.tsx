@@ -66,7 +66,11 @@ export function DashboardScreen({ settings, rulebook, report, coverage }: Props)
         </div>
       </div>
       <p className="muted small">
-        Data: entered by hand. ARCP window {formatDate(report.window.start)} to {formatDate(report.window.end)}; {report.usedYears.toFixed(2)} of a
+        Data:{' '}
+        {settings.lastImport
+          ? `Kaizen PDF${settings.lastImport.generatedOn ? ` generated ${formatDate(settings.lastImport.generatedOn)}` : ''}, imported ${formatDate(settings.lastImport.importedAt.slice(0, 10))}, plus anything entered by hand.`
+          : 'entered by hand.'}{' '}
+        ARCP window {formatDate(report.window.start)} to {formatDate(report.window.end)}; {report.usedYears.toFixed(2)} of a
         whole-time year used so far. "1 per grade" is judged per ARCP window until your deanery confirms otherwise.
       </p>
 

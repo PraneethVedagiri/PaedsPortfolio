@@ -17,6 +17,8 @@ export interface PortfolioStore {
   saveSettings(settings: Settings): Promise<void>;
   listRecords(): Promise<PortfolioRecord[]>;
   putRecord(record: PortfolioRecord): Promise<void>;
+  /** Saves several records in one transaction (used by PDF import). */
+  putRecords(records: PortfolioRecord[]): Promise<void>;
   deleteRecord(id: string): Promise<void>;
   /** Removes everything. */
   deleteAll(): Promise<void>;

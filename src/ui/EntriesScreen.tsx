@@ -125,6 +125,7 @@ function details(r: PortfolioRecord): string {
   if (r.kind === 'course') return r.expiryDate ? `Expires ${formatDate(r.expiryDate)}` : 'No expiry entered';
   if (r.kind === 'exam') return r.passed ? 'Passed' : 'Not passed';
   const bits: string[] = [];
+  if (r.origin === 'pdf') bits.push('From PDF');
   if (r.status !== 'completed') bits.push(r.status === 'draft' ? 'Draft' : 'Requested');
   if (r.significantConcerns) bits.push('Concerns raised');
   if (r.dops) bits.push(r.dops.competentUnsupervised ? 'Competent unsupervised' : 'Not yet competent unsupervised');
@@ -313,6 +314,20 @@ function EventFields({
           Assessor raised significant concerns to discuss with the educational supervisor
         </label>
       </div>
+
+      {ev.texts && ev.texts.length > 0 && (
+        <fieldset>
+          <legend>Text from the PDF (kept on this device only)</legend>
+          {ev.texts.map((t, i) => (
+            <p key={i} className="small">
+              <strong>{t.label}:</strong> {t.text}
+            </p>
+          ))}
+          <button type="button" className="link danger" onClick={() => set({ ...ev, texts: [] })}>
+            Remove this text
+          </button>
+        </fieldset>
+      )}
 
       {ev.dops && (
         <fieldset>

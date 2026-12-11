@@ -5,12 +5,14 @@ import { validateBackup, type Backup } from '../storage/storage';
 
 interface Props {
   rulebook: Rulebook;
+  allowList: string[];
+  onAllowListChange(list: string[]): Promise<void>;
   exportBackup(): Promise<Backup>;
   restoreBackup(b: Backup): Promise<void>;
   deleteAll(): Promise<void>;
 }
 
-export function SettingsScreen({ rulebook, exportBackup, restoreBackup, deleteAll }: Props) {
+export function SettingsScreen({ rulebook, allowList, onAllowListChange, exportBackup, restoreBackup, deleteAll }: Props) {
   const [msg, setMsg] = useState('');
   const [confirming, setConfirming] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -93,6 +95,20 @@ export function SettingsScreen({ rulebook, exportBackup, restoreBackup, deleteAl
           </li>
         ))}
       </ul>
+
+      <h3>Words marked "Not identifying"</h3>
+      <p className="muted small">The privacy check skips these words. Remove any you no longer want skipped.</p>
+      {allowList.length === 0 ? (
+        <p className="small muted">None yet.</p>
+      ) : (
+        <p className="chips">
+          {allowList.map((w) => (
+            <button key={w} className="chip" title="Remove" onClick={() => onAllowListChange(allowList.filter((x) => x !== w))}>
+              {w} ×
+            </button>
+          ))}
+        </p>
+      )}
 
       <h3>Privacy</h3>
       <p className="muted">

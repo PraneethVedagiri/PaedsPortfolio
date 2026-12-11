@@ -5,15 +5,17 @@ import { rulebookFor } from './rules';
 import { CapabilitiesScreen } from './ui/CapabilitiesScreen';
 import { DashboardScreen } from './ui/DashboardScreen';
 import { EntriesScreen } from './ui/EntriesScreen';
+import { ImportScreen } from './ui/ImportScreen';
 import { SettingsScreen } from './ui/SettingsScreen';
 import { SetupScreen } from './ui/SetupScreen';
 import { usePortfolio } from './ui/usePortfolio';
 
-type Tab = 'dashboard' | 'capabilities' | 'entries' | 'setup' | 'settings';
+type Tab = 'dashboard' | 'capabilities' | 'entries' | 'import' | 'setup' | 'settings';
 const TABS: [Tab, string][] = [
   ['dashboard', 'Dashboard'],
   ['capabilities', 'Capabilities'],
   ['entries', 'Entries'],
+  ['import', 'Import PDF'],
   ['setup', 'Set up'],
   ['settings', 'Settings'],
 ];
@@ -48,7 +50,7 @@ export function App() {
         </nav>
       </header>
       <main>
-        {!p.settings && active !== 'setup' && active !== 'settings' && (
+        {!p.settings && active !== 'setup' && active !== 'settings' && active !== 'capabilities' && (
           <p className="panel note">Start in Set up: enter your grade and ARCP dates.</p>
         )}
         {active === 'setup' && (
@@ -68,9 +70,23 @@ export function App() {
         {active === 'entries' && (
           <EntriesScreen records={p.records} rulebook={rulebook} onSave={p.putRecord} onDelete={p.deleteRecord} />
         )}
+        {active === 'import' && p.settings && (
+          <ImportScreen
+            settings={p.settings}
+            records={p.records}
+            onImport={async (rs, patch) => {
+              await p.putRecords(rs);
+              await p.saveSettings({ ...p.settings!, ...patch });
+            }}
+          />
+        )}
         {active === 'settings' && (
           <SettingsScreen
             rulebook={rulebook}
+            allowList={p.settings?.guardAllowList ?? []}
+            onAllowListChange={async (list) => {
+              if (p.settings) await p.saveSettings({ ...p.settings, guardAllowList: list });
+            }}
             exportBackup={p.exportBackup}
             restoreBackup={p.restoreBackup}
             deleteAll={p.deleteAll}
