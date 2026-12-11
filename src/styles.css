@@ -100,3 +100,10 @@ tr.zero-row { background: light-dark(#fdf0ef, #2a1a19); }
 table.caps { table-layout: fixed; }
 table.caps td:nth-child(1) { width: 160px; }
 table.caps td:nth-child(2) { width: 90px; }
+.codes { grid-template-columns: 1fr; }
+label.kc { align-items: flex-start; font-size: 0.875rem; }
+label.kc input { margin-top: 3px; }
+label.kc.part { padding-left: 24px; }
+.lo { margin: 4px 0 8px; }
+ul.parts { margin: 6px 0; padding-left: 18px; }
+table.caps td:nth-child(3) { width: auto; }

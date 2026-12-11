@@ -10,12 +10,10 @@ describe('capability codes', () => {
     expect(codes.map((c) => c.key)).toEqual(['DO4 CLO4 KC2', 'DO3 CLO3 KC3']);
   });
 
-  it('treats KC<domain>.<n> as capability n of that domain', () => {
-    expect(normaliseCode('DO3 CLO3 KC3.3')).toBe(normaliseCode('DO3 CLO3 KC3'));
-  });
-
-  it('keeps unknown decimal styles distinct', () => {
-    expect(normaliseCode('DO4 CLO4 KC2.1')).toBe('DO4 CLO4 KC2.1');
+  it('reads KC<n>.<part> as part of capability n', () => {
+    expect(normaliseCode('DO3 CLO3 KC3.3')).toBe('DO3 CLO3 KC3');
+    expect(extractCodes('DO3 CLO3 KC3.3')[0].sub).toBe(3);
+    expect(normaliseCode('DO4 CLO4 KC2.1')).toBe('DO4 CLO4 KC2');
   });
 
   it('ignores case and extra spaces', () => {

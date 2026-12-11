@@ -1,6 +1,6 @@
 import { START_CCT_CUTOFF } from '../rules/rulebook-2026-27';
 import type { GradeTarget, Requirement, Rulebook, Source } from '../rules/types';
-import { extractCodes } from './capabilities';
+import { canonicalKey, extractCodes } from './capabilities';
 import { daysBetween, formatDate, toDayNumber } from './dates';
 import { arcpWindow, expectedByNow, isInWindow, timeUsedYears, type ArcpWindow } from './pace';
 import {
@@ -271,13 +271,18 @@ export interface CapabilityCoverage {
   key: string;
   domain: number;
   kc: number;
-  /** Completed events tagged to this capability. */
+  /** Syllabus wording. */
+  text: string;
+  /** Completed events tagged to this capability, or to any of its parts. */
   events: EvidenceEvent[];
+  /** Parts of this capability (e.g. KC3.1 to KC3.4), each with its own events. */
+  parts: { code: string; label: string; events: EvidenceEvent[] }[];
 }
 
 export interface DomainCoverage {
   number: number;
   name: string;
+  learningOutcome: string;
   capabilities: CapabilityCoverage[];
   zeroCount: number;
 }
@@ -291,19 +296,32 @@ export interface CoverageReport {
 export function capabilityCoverage(rulebook: Rulebook, records: PortfolioRecord[]): CoverageReport {
   const events = completed(records.filter((r): r is EvidenceEvent => r.kind === 'event'));
   const byKey = new Map<string, EvidenceEvent[]>();
+  const byPart = new Map<string, EvidenceEvent[]>();
+  const add = (map: Map<string, EvidenceEvent[]>, k: string, e: EvidenceEvent) => map.set(k, [...(map.get(k) ?? []), e]);
   for (const e of events) {
-    const keys = new Set(e.capabilityCodes.flatMap((c) => extractCodes(c).map((p) => p.key)));
-    for (const k of keys) byKey.set(k, [...(byKey.get(k) ?? []), e]);
+    const parsed = e.capabilityCodes.flatMap((c) => extractCodes(c));
+    for (const k of new Set(parsed.map((p) => p.key))) add(byKey, k, e);
+    for (const k of new Set(parsed.filter((p) => p.sub !== undefined).map((p) => `${p.key}.${p.sub}`))) add(byPart, k, e);
   }
   const known = new Set<string>();
   const domains = rulebook.domains.map((d) => {
-    const capabilities: CapabilityCoverage[] = [];
-    for (let kc = 1; kc <= d.coreKeyCapabilities; kc++) {
-      const key = `DO${d.number} CLO${d.number} KC${kc}`;
+    const capabilities: CapabilityCoverage[] = d.keyCapabilities.map(({ kc, text }) => {
+      const key = canonicalKey(d.number, kc);
       known.add(key);
-      capabilities.push({ key, domain: d.number, kc, events: byKey.get(key) ?? [] });
-    }
-    return { number: d.number, name: d.name, capabilities, zeroCount: capabilities.filter((c) => c.events.length === 0).length };
+      const parts = (rulebook.subCapabilities[key]?.items ?? []).map((p) => ({
+        code: `${key}.${p.sub}`,
+        label: p.label,
+        events: byPart.get(`${key}.${p.sub}`) ?? [],
+      }));
+      return { key, domain: d.number, kc, text, events: byKey.get(key) ?? [], parts };
+    });
+    return {
+      number: d.number,
+      name: d.name,
+      learningOutcome: d.learningOutcome,
+      capabilities,
+      zeroCount: capabilities.filter((c) => c.events.length === 0).length,
+    };
   });
   const unrecognised = [...byKey.entries()].filter(([k]) => !known.has(k)).map(([code, evs]) => ({ code, events: evs }));
   return { domains, unrecognised };

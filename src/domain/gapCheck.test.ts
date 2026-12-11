@@ -187,6 +187,28 @@ describe('other rules', () => {
 
   it('the core syllabus has 61 key capabilities across 11 domains', () => {
     expect(rb.domains).toHaveLength(11);
-    expect(rb.domains.reduce((a, d) => a + d.coreKeyCapabilities, 0)).toBe(61);
+    expect(rb.domains.map((d) => d.keyCapabilities.length)).toEqual([5, 6, 6, 7, 5, 3, 7, 3, 9, 4, 6]);
+    for (const d of rb.domains) {
+      expect(d.learningOutcome.length).toBeGreaterThan(40);
+      d.keyCapabilities.forEach((k, i) => {
+        expect(k.kc).toBe(i + 1);
+        expect(k.text).toMatch(/^[A-Z].{20,}[.*]$/);
+      });
+    }
+  });
+
+  it('the generic specialty syllabus has 11 domains of key capabilities', () => {
+    expect(rb.specialtyDomains).toHaveLength(11);
+    expect(rb.specialtyDomains.map((d) => d.keyCapabilities.length)).toEqual([3, 5, 4, 4, 7, 6, 3, 3, 5, 3, 4]);
+  });
+
+  it('the lumbar puncture DOPS code (KC3.3) counts towards KC3 and its lumbar puncture part', () => {
+    const cov = capabilityCoverage(rb, [event({ type: 'DOPS', capabilityCodes: ['DO3 CLO3 KC3.3'] })]);
+    const kc3 = cov.domains[2].capabilities[2];
+    expect(kc3.text).toMatch(/^Undertakes key procedures/);
+    expect(kc3.events).toHaveLength(1);
+    expect(kc3.parts.find((p) => p.label === 'Lumbar puncture')!.events).toHaveLength(1);
+    expect(kc3.parts.find((p) => p.label === 'Peripheral venous cannula')!.events).toHaveLength(0);
+    expect(cov.unrecognised).toHaveLength(0);
   });
 });

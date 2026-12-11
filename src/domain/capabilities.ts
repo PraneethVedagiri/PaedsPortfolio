@@ -1,17 +1,20 @@
 // Kaizen key capability codes, for example "DO4 CLO4 KC2" and "DO3 CLO3 KC3.3".
 //
-// The spec saw both a whole and a decimal KC number. Until more real entries are seen
-// (spec: Uncertain), the app assumes "KC3.3" inside domain 3 is the same capability as
-// "KC3" in domain 3's own list, i.e. the decimal form is <domain>.<number>. Codes that
-// do not fit this rule are kept and shown as "Unrecognised" rather than dropped.
+// The Core syllabus V2 lists the four mandatory procedures under one capability,
+// "Undertakes key procedures" (domain 3, KC3), and Kaizen prints lumbar puncture as
+// "Key Capability 3.3 ... (DO3 CLO3 KC3.3)". So a decimal code is read as
+// KC<capability>.<part>: KC3.3 counts towards KC3, and is also tracked as part 3.
+// Codes outside the rulebook's list are kept and shown as "Unrecognised", not dropped.
 
 const CODE_RE = /DO\s*(\d+)\s+CLO\s*(\d+)\s+KC\s*(\d+)(?:\.(\d+))?/gi;
 
 export interface ParsedCode {
   domain: number;
   clo: number;
-  /** Capability number within its domain, after normalising "KC3.3" to 3. */
+  /** Capability number within its domain: 3 for both "KC3" and "KC3.3". */
   kc: number;
+  /** The part after the dot, e.g. 3 for "KC3.3". */
+  sub?: number;
   /** The code as printed. */
   raw: string;
   /** The canonical key used for matching, e.g. "DO3 CLO3 KC3". */
@@ -30,20 +33,14 @@ export function extractCodes(text: string): ParsedCode[] {
     const clo = Number(m[2]);
     const first = Number(m[3]);
     const second = m[4] !== undefined ? Number(m[4]) : undefined;
-    let kc: number;
-    let key: string;
-    if (second === undefined) {
-      kc = first;
-      key = canonicalKey(domain, kc);
-    } else if (first === domain) {
-      kc = second;
-      key = canonicalKey(domain, kc);
-    } else {
-      // Unknown numbering style: keep it distinct so it is not miscounted.
-      kc = NaN;
-      key = `DO${domain} CLO${clo} KC${first}.${second}`;
-    }
-    out.push({ domain, clo, kc, raw: m[0].replace(/\s+/g, ' ').toUpperCase(), key });
+    out.push({
+      domain,
+      clo,
+      kc: first,
+      sub: second,
+      raw: m[0].replace(/\s+/g, ' ').toUpperCase(),
+      key: canonicalKey(domain, first),
+    });
   }
   return out;
 }

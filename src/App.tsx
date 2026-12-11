@@ -64,7 +64,7 @@ export function App() {
         {active === 'dashboard' && p.settings && report && (
           <DashboardScreen settings={p.settings} rulebook={rulebook} report={report} coverage={coverage} />
         )}
-        {active === 'capabilities' && <CapabilitiesScreen coverage={coverage} rulebook={rulebook} />}
+        {active === 'capabilities' && <CapabilitiesScreen coverage={coverage} rulebook={rulebook} grade={p.settings?.grade} />}
         {active === 'entries' && (
           <EntriesScreen records={p.records} rulebook={rulebook} onSave={p.putRecord} onDelete={p.deleteRecord} />
         )}

@@ -1,4 +1,6 @@
 import type { Grade } from '../domain/types';
+import { CORE_SYLLABUS_2023_V2 } from './syllabus-core-2023-v2';
+import { GENERIC_SPECIALTY_SYLLABUS_V3 } from './syllabus-specialty-generic-v3';
 import type { GradeTarget, Requirement, Rulebook, Source } from './types';
 
 // RCPCH Progress+ rulebook for training year 2026/27.
@@ -34,6 +36,14 @@ export const SOURCES = {
   coreSyllabus: {
     title: 'Core Syllabus for Paediatric Training 2023 V2',
     url: 'https://www.rcpch.ac.uk/sites/default/files/2024-11/Core%20Syllabus%20for%20Paediatric%20Training%202023%20V2.pdf',
+  },
+  specialtySyllabus: {
+    title: 'Generic syllabus for specialty training v3 (February 2026)',
+    url: 'https://www.rcpch.ac.uk/sites/default/files/2026-02/ProgressPlus-generic-syllabus-specialty-level-training-v3.pdf',
+  },
+  curriculum: {
+    title: 'RCPCH Progress+ curriculum (2023)',
+    url: 'https://www.rcpch.ac.uk/resources/rcpch-progress-curriculum-syllabi',
   },
   assessmentReview: {
     title: 'Assessment review: information and updates',
@@ -322,20 +332,23 @@ export const RULEBOOK_2026_27: Rulebook = {
     'Current RCPCH Progress+ requirements. Numbers must be checked against the original Assessment table PDF before a real ARCP.',
   sources: Object.values(SOURCES),
   requirements,
-  domains: [
-    { number: 1, name: 'Professional values and behaviours', coreKeyCapabilities: 5 },
-    { number: 2, name: 'Communication', coreKeyCapabilities: 6 },
-    { number: 3, name: 'Procedures', coreKeyCapabilities: 6 },
-    { number: 4, name: 'Patient management', coreKeyCapabilities: 7 },
-    { number: 5, name: 'Health promotion and illness prevention', coreKeyCapabilities: 5 },
-    { number: 6, name: 'Leadership and team working', coreKeyCapabilities: 3 },
-    { number: 7, name: 'Patient safety, including safe prescribing', coreKeyCapabilities: 7 },
-    { number: 8, name: 'Quality improvement', coreKeyCapabilities: 3 },
-    { number: 9, name: 'Safeguarding', coreKeyCapabilities: 9 },
-    { number: 10, name: 'Education and training', coreKeyCapabilities: 4 },
-    { number: 11, name: 'Research and scholarship', coreKeyCapabilities: 6 },
-  ],
+  domains: CORE_SYLLABUS_2023_V2,
   domainsSource: SOURCES.coreSyllabus,
+  specialtyDomains: GENERIC_SPECIALTY_SYLLABUS_V3,
+  specialtySource: SOURCES.specialtySyllabus,
+  subCapabilities: {
+    'DO3 CLO3 KC3': {
+      // The syllabus lists the four mandatory procedures under one capability. Kaizen prints
+      // lumbar puncture as KC3.3; the other numbers assume Kaizen follows the syllabus order.
+      items: [
+        { sub: 1, label: 'Peripheral venous cannula' },
+        { sub: 2, label: 'Neonatal umbilical venous catheterisation (UVC)' },
+        { sub: 3, label: 'Lumbar puncture' },
+        { sub: 4, label: 'Intraosseous needle insertion' },
+      ],
+      note: 'KC3.3 is lumbar puncture in Kaizen. KC3.1, 3.2 and 3.4 are assumed to follow the syllabus order (Uncertain).',
+    },
+  },
 };
 
 /** START applies at ST6 to ST7 only when CCT is on or before this date. */

@@ -269,8 +269,10 @@ function EventFields({
   };
   const toggleCode = (code: string, on: boolean) => {
     // Remove by matching key, so "DO3 CLO3 KC3.3" is removed by unticking "DO3 CLO3 KC3".
-    const key = extractCodes(code)[0]?.key ?? code;
-    const kept = ev.capabilityCodes.filter((c) => c !== code && extractCodes(c)[0]?.key !== key);
+    // Unticking a whole capability also removes its parts; a part only removes itself.
+    const parsed = extractCodes(code)[0];
+    const isPart = parsed?.sub !== undefined;
+    const kept = ev.capabilityCodes.filter((c) => c !== code && (isPart || extractCodes(c)[0]?.key !== parsed?.key));
     set({ ...ev, capabilityCodes: on ? [...kept, code] : kept });
   };
   const addPasted = () => {
@@ -279,7 +281,7 @@ function EventFields({
     set({ ...ev, capabilityCodes: [...codes] });
     setPaste('');
   };
-  const selectedKeys = new Set(ev.capabilityCodes.flatMap((c) => extractCodes(c).map((p) => p.key)));
+  const selectedKeys = new Set(ev.capabilityCodes.flatMap((c) => extractCodes(c).filter((p) => p.sub === undefined).map((p) => p.key)));
   const linkedDomains = new Set(ev.capabilityCodes.flatMap((c) => extractCodes(c).map((p) => p.domain)));
 
   return (
@@ -423,14 +425,31 @@ function EventFields({
             <summary>
               Domain {d.number}: {d.name}
             </summary>
+            <p className="small muted lo">{d.learningOutcome}</p>
             <div className="codes">
-              {Array.from({ length: d.coreKeyCapabilities }, (_, i) => {
-                const code = `DO${d.number} CLO${d.number} KC${i + 1}`;
+              {d.keyCapabilities.map(({ kc, text }) => {
+                const code = `DO${d.number} CLO${d.number} KC${kc}`;
+                const parts = rulebook.subCapabilities[code]?.items ?? [];
                 return (
-                  <label key={code} className="check">
-                    <input type="checkbox" checked={selectedKeys.has(code)} onChange={(e) => toggleCode(code, e.target.checked)} />
-                    {code}
-                  </label>
+                  <div key={code}>
+                    <label className="check kc">
+                      <input type="checkbox" checked={selectedKeys.has(code)} onChange={(e) => toggleCode(code, e.target.checked)} />
+                      <span>
+                        <strong>{code}</strong> {text}
+                      </span>
+                    </label>
+                    {parts.map((p) => {
+                      const partCode = `${code}.${p.sub}`;
+                      return (
+                        <label key={partCode} className="check kc part">
+                          <input type="checkbox" checked={ev.capabilityCodes.includes(partCode)} onChange={(e) => toggleCode(partCode, e.target.checked)} />
+                          <span>
+                            <strong>{partCode}</strong> {p.label}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </div>

@@ -21,8 +21,10 @@ real portfolio content in this repository: tests use made-up fixture data only.
 - **Dashboard**: each requirement with its status (Done, On track, Behind, Missing,
   Not needed this grade, Can't tell), count, reason and RCPCH source link; concerns
   flags at the top; Copy gap summary (codes and counts only); prints cleanly.
-- **Capabilities**: the 11 domains and 61 core key capabilities with evidence counts;
-  capabilities with none are highlighted.
+- **Capabilities**: the 11 domains with their learning outcomes and the 61 core key
+  capabilities in RCPCH wording, with evidence counts; capabilities with none are
+  highlighted. The four mandatory procedures are tracked as KC3.1 to KC3.4. At ST5 to ST7
+  the generic specialty capabilities are listed too.
 - **Settings**: download backup, restore backup, delete all data, rulebook sources.
 
 Not yet: Kaizen PDF import, the de-identification guard, free-text reflections, the
@@ -35,6 +37,7 @@ keyword matcher and the in-browser model. See the build spec.
 | RCPCH rules for 2026/27 (one file; edit this to update rules) | `src/rules/rulebook-2026-27.ts` |
 | Status rules, pace and capability coverage | `src/domain/gapCheck.ts`, `src/domain/pace.ts` |
 | Capability code reading (`KC2`, `KC3.3`) | `src/domain/capabilities.ts` |
+| Learning outcome and key capability wording (generated from the RCPCH PDFs) | `src/rules/syllabus-*.ts`, `scripts/syllabus/` |
 | Copy gap summary and its safety check | `src/domain/gapSummary.ts` |
 | Storage (the only module that saves anything) | `src/storage/` |
 | Screens | `src/ui/` |

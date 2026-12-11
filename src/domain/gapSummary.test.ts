@@ -14,8 +14,8 @@ describe('copy gap summary', () => {
   const text = buildGapSummary('ST2', RULEBOOK_2026_27, report, cov);
 
   it('contains only codes, requirement names, statuses and counts', () => {
-    expect(text).toContain('- DO9 CLO9 KC3 (Safeguarding): 0 items');
-    expect(text).not.toContain('DO4 CLO4 KC2 (');
+    expect(text).toContain('- DO9 CLO9 KC3: 0 items. Applies knowledge of the indications for a skeletal survey');
+    expect(text).not.toContain('DO4 CLO4 KC2:');
     expect(text).toContain('- ePaed MSF (closed, at least 7 responses): Behind');
     expect(text).not.toMatch(/20\d\d-\d\d-\d\d/);
   });
@@ -23,6 +23,7 @@ describe('copy gap summary', () => {
   it('blocks any line that is not an allowed shape', () => {
     expect(() => assertSafeSummary(['- Seen by Dr Smith at St Elsewhere: Behind'], RULEBOOK_2026_27)).toThrow();
     expect(() => assertSafeSummary(['- CbD with Dr Smith: Behind'], RULEBOOK_2026_27)).toThrow();
+    expect(() => assertSafeSummary(['- DO9 CLO9 KC3: 0 items. Seen with Dr Smith.'], RULEBOOK_2026_27)).toThrow();
     expect(() => assertSafeSummary(['Patient DOB 03/04/2021'], RULEBOOK_2026_27)).toThrow();
   });
 });

@@ -3,8 +3,8 @@ import type { CoverageReport, GapReport } from './gapCheck';
 import { STATUS_LABELS } from './gapCheck';
 
 // Workflow 1: a gap summary the trainee can paste into Claude or anywhere else.
-// It holds only capability codes, requirement names from the rulebook, statuses and
-// counts. No case details, names, locations or dates. Every line is checked against
+// It holds only capability codes and their RCPCH wording, requirement names from the
+// rulebook, statuses and counts. No case details, names, locations or dates. Every line is checked against
 // a fixed allow-list of shapes before it is returned, so nothing else can slip in.
 
 const ALLOWED_LINE_SHAPES: RegExp[] = [
@@ -12,7 +12,6 @@ const ALLOWED_LINE_SHAPES: RegExp[] = [
   /^$/,
   /^Requirements not yet met:$/,
   /^Key capabilities with no evidence:$/,
-  /^- DO\d+ CLO\d+ KC\d+ \([A-Za-z ,]+\): 0 items$/,
   /^- None$/,
 ];
 
@@ -35,12 +34,23 @@ export function buildGapSummary(
   lines.push('');
   lines.push('Key capabilities with no evidence:');
   const zeros = coverage.domains.flatMap((d) =>
-    d.capabilities.filter((c) => c.events.length === 0).map((c) => `- ${c.key} (${d.name}): 0 items`),
+    d.capabilities.filter((c) => c.events.length === 0).map((c) => capabilityLine(c.key, c.text)),
   );
   if (zeros.length === 0) lines.push('- None');
   lines.push(...zeros);
   assertSafeSummary(lines, rulebook);
   return lines.join('\n');
+}
+
+function capabilityLine(code: string, text: string): string {
+  return `- ${code}: 0 items. ${text}`;
+}
+
+/** Every capability line the rulebook could produce, wording copied from the syllabus. */
+function knownCapabilityLines(rulebook: Rulebook): Set<string> {
+  return new Set(
+    rulebook.domains.flatMap((d) => d.keyCapabilities.map((k) => capabilityLine(`DO${d.number} CLO${d.number} KC${k.kc}`, k.text))),
+  );
 }
 
 const STATUS_PART = /^: (Behind|Missing|On track|Can't tell)(, [0-9]+ of [0-9]+( responses)?)?$/;
@@ -54,7 +64,9 @@ function isRequirementLine(line: string, rulebook: Rulebook): boolean {
 
 /** Throws if any line is not one of the allowed shapes. */
 export function assertSafeSummary(lines: string[], rulebook: Rulebook): void {
+  const capabilityLines = knownCapabilityLines(rulebook);
   for (const line of lines) {
+    if (capabilityLines.has(line)) continue;
     if (!ALLOWED_LINE_SHAPES.some((re) => re.test(line)) && !isRequirementLine(line, rulebook)) {
       throw new Error(`Gap summary blocked: unexpected content in line "${line.slice(0, 40)}"`);
     }

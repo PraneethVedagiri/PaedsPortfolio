@@ -56,11 +56,24 @@ export interface Requirement {
   source: Source;
 }
 
-export interface Domain {
+export interface KeyCapability {
+  /** Position in the syllabus list, which is the KC number Kaizen prints. */
+  kc: number;
+  /** Wording copied from the RCPCH syllabus PDF. */
+  text: string;
+}
+
+export interface SyllabusDomain {
   number: number;
   name: string;
-  /** Number of core key capabilities (Core syllabus V2). */
-  coreKeyCapabilities: number;
+  learningOutcome: string;
+  keyCapabilities: KeyCapability[];
+}
+
+/** Kaizen splits some capabilities into numbered parts, e.g. KC3.3 for lumbar puncture. */
+export interface SubCapability {
+  sub: number;
+  label: string;
 }
 
 export interface Rulebook {
@@ -74,6 +87,12 @@ export interface Rulebook {
   summary: string;
   sources: Source[];
   requirements: Requirement[];
-  domains: Domain[];
+  /** Core (ST1 to ST4) learning outcomes and key capabilities. */
+  domains: SyllabusDomain[];
   domainsSource: Source;
+  /** Generic specialty (ST5 to ST7) learning outcomes and key capabilities. */
+  specialtyDomains: SyllabusDomain[];
+  specialtySource: Source;
+  /** Parts of a capability, keyed by its canonical code, e.g. "DO3 CLO3 KC3". */
+  subCapabilities: Record<string, { items: SubCapability[]; note: string }>;
 }
