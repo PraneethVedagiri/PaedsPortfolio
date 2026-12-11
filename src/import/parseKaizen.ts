@@ -1,0 +1,286 @@
+// Turns the lines of a Kaizen PDF into events. Fixed text rules only (kaizenRules.ts):
+// no AI and no server. Names and Location lines are collected into a search list for the
+// de-identification guard and never put into an event. The caller must discard the list
+// once the review is done.
+
+import { extractCodes } from '../domain/capabilities';
+import { isValidIsoDate } from '../domain/dates';
+import { GRADES, type EventType, type Grade, type IsoDate, type MandatoryProcedure, type TriState } from '../domain/types';
+import {
+  COMPETENT_UNSUPERVISED_RE,
+  CONCERNS_RE,
+  CONSULTANT_RE,
+  DATE_PATTERNS,
+  FIELD_RULES,
+  GENERATED_ON_RE,
+  PROCEDURE_RULES,
+  SIMULATED_RE,
+  TITLE_RULES,
+  UNKNOWN_TITLE_RE,
+  type FieldRule,
+} from './kaizenRules';
+
+export interface ParsedText {
+  label: string;
+  /** Raw text from the PDF. Must go through the guard before it is kept. */
+  raw: string;
+}
+
+export interface ParsedEvent {
+  /** Position in the PDF, for ordering and for the review screen. */
+  index: number;
+  page: number;
+  title: string;
+  /** Undefined when the title matched no rule ("unclassified"). */
+  type?: EventType;
+  date?: IsoDate;
+  capabilityCodes: string[];
+  significantConcerns: boolean;
+  assessorIsConsultant: TriState;
+  dops?: { mandatory?: boolean; procedure?: MandatoryProcedure; competentUnsupervised: boolean; simulated: boolean };
+  texts: ParsedText[];
+  /** Things the parser could not read, shown on the review screen. */
+  warnings: string[];
+}
+
+export interface ParseResult {
+  events: ParsedEvent[];
+  /** Names and places read from labelled fields. IN MEMORY ONLY: for the guard, never stored. */
+  namesForGuard: string[];
+  generatedOn?: IsoDate;
+  grade?: Grade;
+  /** No text at all: probably a scanned image, which cannot be read without OCR. */
+  looksScanned: boolean;
+}
+
+/** The report's own title line, which is not an event. */
+const REPORT_HEADER_RE = /^All ePortfolio Report\b/i;
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+export function parseKaizenDate(text: string): IsoDate | undefined {
+  const named = DATE_PATTERNS[0].exec(text);
+  if (named) {
+    const iso = `${named[3]}-${String(MONTHS.indexOf(named[2].toUpperCase().slice(0, 3)) + 1).padStart(2, '0')}-${named[1].padStart(2, '0')}`;
+    return isValidIsoDate(iso) ? iso : undefined;
+  }
+  const slashed = DATE_PATTERNS[1].exec(text);
+  if (slashed) {
+    // UK order: DD/MM/YYYY.
+    const iso = `${slashed[3]}-${slashed[2].padStart(2, '0')}-${slashed[1].padStart(2, '0')}`;
+    return isValidIsoDate(iso) ? iso : undefined;
+  }
+  return undefined;
+}
+
+function matchTitle(line: string): { type?: EventType; unseen?: boolean } | null {
+  for (const rule of TITLE_RULES) if (rule.re.test(line)) return { type: rule.type, unseen: rule.unseen };
+  return null;
+}
+
+function matchField(line: string): { rule: FieldRule; rest: string } | null {
+  for (const rule of FIELD_RULES) {
+    const m = rule.re.exec(line);
+    if (m && m.index === 0) return { rule, rest: line.slice(m[0].length).trim() };
+  }
+  return null;
+}
+
+const squash = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Rejoins long labels that the PDF wrapped over several lines. */
+export function unwrapLabels(lines: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    for (const rule of FIELD_RULES) {
+      if (!rule.full || rule.re.test(line)) continue;
+      const full = squash(rule.full);
+      if (line.length < 12 || !full.startsWith(squash(line))) continue;
+      // Join following lines while the label is still incomplete.
+      let j = i;
+      let joined = line;
+      while (j + 1 < lines.length && j - i < 3 && !rule.re.test(joined)) {
+        j++;
+        joined = `${joined} ${lines[j]}`;
+      }
+      if (rule.re.test(joined)) {
+        line = joined;
+        i = j;
+      }
+      break;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+const yes = (v: string): boolean | undefined => (/^\s*yes\b/i.test(v) ? true : /^\s*no\b/i.test(v) ? false : undefined);
+
+interface Block {
+  title: string;
+  type?: EventType;
+  unseen?: boolean;
+  page: number;
+  lines: string[];
+}
+
+/** A fingerprint of an event, so importing a newer PDF does not add it twice. */
+export function importKey(ev: Pick<ParsedEvent, 'type' | 'date' | 'capabilityCodes' | 'dops'>): string {
+  return [ev.type ?? '?', ev.date ?? '?', [...ev.capabilityCodes].sort().join(','), ev.dops?.procedure ?? ''].join('|');
+}
+
+export function parseKaizen(pages: string[][]): ParseResult {
+  const allText = pages.flat();
+  const result: ParseResult = { events: [], namesForGuard: [], looksScanned: allText.join('').trim().length === 0 };
+
+  // 1. Split into blocks at event titles.
+  const blocks: Block[] = [];
+  let current: Block | null = null;
+  pages.forEach((rawLines, p) => {
+    for (const line of unwrapLabels(rawLines)) {
+      const title = matchTitle(line);
+      const unknownTitle =
+        !title && line.length < 90 && UNKNOWN_TITLE_RE.test(line) && !matchField(line) && !REPORT_HEADER_RE.test(line);
+      if (title || unknownTitle) {
+        current = { title: line, type: title?.type, unseen: title?.unseen, page: p + 1, lines: [] };
+        blocks.push(current);
+        continue;
+      }
+      if (current) current.lines.push(line);
+      else {
+        // Report header, before the first event.
+        const gen = GENERATED_ON_RE.exec(line);
+        if (gen && !result.generatedOn) result.generatedOn = parseKaizenDate(gen[1]);
+        const f = matchField(line);
+        if (f?.rule.kind === 'grade') result.grade ??= GRADES.find((x) => new RegExp(`\\b${x}\\b`).test(f.rest));
+        if (f?.rule.kind === 'discard' && f.rest) result.namesForGuard.push(...f.rest.split(',').map((x) => x.trim()).filter(Boolean));
+      }
+    }
+  });
+
+  // 2. Read each block's fields.
+  blocks.forEach((block, index) => {
+    const ev: ParsedEvent = {
+      index,
+      page: block.page,
+      title: block.title,
+      type: block.type,
+      capabilityCodes: [],
+      significantConcerns: false,
+      assessorIsConsultant: 'unknown',
+      texts: [],
+      warnings: [],
+    };
+    if (!block.type) ev.warnings.push('Type not recognised: choose it by hand or leave it out.');
+    if (block.unseen) ev.warnings.push('This entry type has not been seen in a real Kaizen export yet: check it carefully.');
+
+    // Collect each field's value: the rest of its line plus following lines up to the next field.
+    // Free text and names can run over several lines; a short value on the label's own line
+    // (a date, Yes/No, a grade) ends there. Lines outside any field are "orphans".
+    const fields: { rule: FieldRule; value: string }[] = [];
+    const orphanRuns: string[][] = [];
+    let open: { rule: FieldRule; parts: string[] } | null = null;
+    let orphan: string[] | null = null;
+    const close = () => {
+      if (open) fields.push({ rule: open.rule, value: open.parts.join('\n').trim() });
+      open = null;
+    };
+    for (const line of block.lines) {
+      const f = matchField(line);
+      if (f) {
+        close();
+        orphan = null;
+        const multiLine = f.rule.kind === 'freeText' || f.rule.kind === 'discard';
+        if (f.rest && !multiLine) fields.push({ rule: f.rule, value: f.rest });
+        else open = { rule: f.rule, parts: f.rest ? [f.rest] : [] };
+      } else if (open) {
+        (open as { parts: string[] }).parts.push(line);
+      } else {
+        if (!orphan) orphanRuns.push((orphan = []));
+        orphan.push(line);
+      }
+    }
+    close();
+
+    let eventDate: IsoDate | undefined;
+    let filledIn: IsoDate | undefined;
+    let created: IsoDate | undefined;
+    for (const { rule, value } of fields) {
+      const firstLine = value.split('\n')[0] ?? '';
+      switch (rule.kind) {
+        case 'eventDate':
+          eventDate ??= parseKaizenDate(firstLine);
+          break;
+        case 'filledInOn':
+          filledIn ??= parseKaizenDate(firstLine);
+          break;
+        case 'createdOn':
+          created ??= parseKaizenDate(firstLine);
+          break;
+        case 'assessorPosition':
+          if (firstLine) ev.assessorIsConsultant = CONSULTANT_RE.test(firstLine) ? 'yes' : 'no';
+          break;
+        case 'dopsMandatory':
+          ev.dops ??= { competentUnsupervised: false, simulated: false };
+          if (/^mandatory/i.test(firstLine)) ev.dops.mandatory = true;
+          else if (/^optional/i.test(firstLine)) ev.dops.mandatory = false;
+          break;
+        case 'dopsProcedure': {
+          ev.dops ??= { competentUnsupervised: false, simulated: false };
+          const proc = PROCEDURE_RULES.find((r) => r.re.test(firstLine));
+          if (proc) ev.dops.procedure = proc.procedure;
+          if (SIMULATED_RE.test(value)) ev.dops.simulated = true;
+          break;
+        }
+        case 'dopsIndicator':
+          ev.dops ??= { competentUnsupervised: false, simulated: false };
+          ev.dops.competentUnsupervised = COMPETENT_UNSUPERVISED_RE.test(firstLine);
+          break;
+        case 'grade': {
+          const g = GRADES.find((x) => new RegExp(`\\b${x}\\b`).test(firstLine));
+          if (g && !result.grade) result.grade = g;
+          break;
+        }
+        case 'discard':
+          // Names and places: only into the guard's in-memory list.
+          for (const part of value.split(/\n|,/)) {
+            const p = part.trim();
+            if (p && !/^\d+$/.test(p)) result.namesForGuard.push(p);
+          }
+          break;
+        case 'freeText':
+          if (value) ev.texts.push({ label: rule.label ?? 'Text', raw: value.replace(/\n/g, ' ') });
+          break;
+        case 'curriculum':
+        case 'ignore':
+          break;
+      }
+    }
+
+    // A DOPS's unlabelled paragraph under the header is its case summary (spec). Other
+    // unlabelled lines are not kept.
+    if (block.type === 'DOPS' && orphanRuns.length) {
+      const summary = orphanRuns[0].filter((l) => !extractCodes(l).length);
+      if (summary.length) ev.texts.unshift({ label: 'Case summary', raw: summary.join(' ') });
+    }
+
+    ev.date = eventDate ?? filledIn ?? created;
+    if (!ev.date) ev.warnings.push('No date found: enter it by hand.');
+    // Read codes and the concerns answer from the whole entry, so a line break inside
+    // "(DO4 CLO4 KC2)" or inside the question does not lose them.
+    const joined = block.lines.join(' ');
+    ev.capabilityCodes = [...new Set(extractCodes(joined).map((c) => c.raw))];
+    const concerns = CONCERNS_RE.exec(joined);
+    if (concerns) ev.significantConcerns = yes(concerns[1]) ?? false;
+
+    if (ev.type === 'DOPS') {
+      if (!ev.dops) ev.dops = { competentUnsupervised: false, simulated: false };
+      if (ev.dops.mandatory === undefined) ev.warnings.push('Could not tell if this DOPS is mandatory or optional.');
+      if (ev.dops.mandatory && !ev.dops.procedure) ev.warnings.push('Mandatory procedure not recognised: choose it by hand.');
+    }
+    result.events.push(ev);
+  });
+
+  return result;
+}

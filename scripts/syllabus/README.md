@@ -1,0 +1,17 @@
+# Regenerating the syllabus wording
+
+`src/rules/syllabus-core-2023-v2.ts` and `src/rules/syllabus-specialty-generic-v3.ts` are
+generated from the public RCPCH syllabus PDFs, so the wording matches Kaizen and is never
+retyped. The PDFs themselves are not kept in the repository.
+
+```sh
+pdftotext -layout "Core Syllabus for Paediatric Training 2023 V2.pdf" core.txt
+pdftotext -layout ProgressPlus-generic-syllabus-specialty-level-training-v3.pdf spec.txt
+python3 scripts/syllabus/extract.py core.txt 'Curriculum Learning Outcome' > core.json
+python3 scripts/syllabus/extract.py spec.txt 'Curriculum Learning Outcome' > spec.json
+python3 scripts/syllabus/gen.py src/rules/syllabus-core-2023-v2.ts src/rules/syllabus-specialty-generic-v3.ts core.json spec.json
+```
+
+Check the counts afterwards (`npm test` does): core 5, 6, 6, 7, 5, 3, 7, 3, 9, 4, 6 (61);
+specialty 3, 5, 4, 4, 7, 6, 3, 3, 5, 3, 4 (47). One specialty capability (domain 5)
+has no full stop in the PDF, so `gen.py` splits it by hand.
