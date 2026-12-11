@@ -179,4 +179,6 @@ export interface Settings extends BaseRecord {
   lastImport?: { generatedOn?: IsoDate; importedAt: string; events: number };
   /** Words the trainee marked "Not identifying", so the guard does not flag them again. */
   guardAllowList?: string[];
+  /** Matcher learning from confirmed links: code -> word stem -> count. On this device only. */
+  matcherLearning?: Record<string, Record<string, number>>;
 }

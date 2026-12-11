@@ -124,3 +124,8 @@ mark.allowed { background: light-dark(#dff3e6, #1d3a29); }
 .finding { margin: 2px 0; }
 .chip.on { background: var(--accent); color: light-dark(#fff, #0b1216); border-color: var(--accent); }
 .sticky-actions { position: sticky; bottom: 0; background: var(--panel); padding: 8px 0; border-top: 1px solid var(--rule); }
+
+details.suggest { border: 1px solid var(--rule); border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
+textarea { font: inherit; color: inherit; width: 100%; padding: 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
+ol.suggestions { padding-left: 20px; }
+ol.suggestions li { margin: 6px 0; }

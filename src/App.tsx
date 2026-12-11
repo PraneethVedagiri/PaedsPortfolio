@@ -68,7 +68,17 @@ export function App() {
         )}
         {active === 'capabilities' && <CapabilitiesScreen coverage={coverage} rulebook={rulebook} grade={p.settings?.grade} />}
         {active === 'entries' && (
-          <EntriesScreen records={p.records} rulebook={rulebook} onSave={p.putRecord} onDelete={p.deleteRecord} />
+          <EntriesScreen
+            records={p.records}
+            rulebook={rulebook}
+            learning={p.settings?.matcherLearning ?? {}}
+            allowList={p.settings?.guardAllowList ?? []}
+            onLearn={async (matcherLearning) => {
+              if (p.settings) await p.saveSettings({ ...p.settings, matcherLearning });
+            }}
+            onSave={p.putRecord}
+            onDelete={p.deleteRecord}
+          />
         )}
         {active === 'import' && p.settings && (
           <ImportScreen

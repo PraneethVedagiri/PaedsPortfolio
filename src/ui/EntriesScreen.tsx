@@ -23,10 +23,15 @@ import {
 } from '../domain/types';
 import type { Rulebook } from '../rules/types';
 import { newId, nowStamp } from '../storage/storage';
+import { learn, type Learning } from '../matcher/matcher';
+import { SuggestPanel } from './SuggestPanel';
 
 interface Props {
   records: PortfolioRecord[];
   rulebook: Rulebook;
+  learning: Learning;
+  allowList: string[];
+  onLearn(learning: Learning): Promise<void>;
   onSave(r: PortfolioRecord): Promise<void>;
   onDelete(id: string): Promise<void>;
 }
@@ -43,7 +48,7 @@ function dateOf(r: PortfolioRecord): string {
   return r.kind === 'event' ? r.date : r.kind === 'course' ? r.datePassed : r.date ?? '';
 }
 
-export function EntriesScreen({ records, rulebook, onSave, onDelete }: Props) {
+export function EntriesScreen({ records, rulebook, learning, allowList, onLearn, onSave, onDelete }: Props) {
   const [editing, setEditing] = useState<PortfolioRecord | null>(null);
   const [adding, setAdding] = useState<'event' | 'course' | 'exam' | null>(null);
   const sorted = [...records].sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
@@ -57,9 +62,16 @@ export function EntriesScreen({ records, rulebook, onSave, onDelete }: Props) {
       <EntryForm
         initial={editing ?? newRecord(adding!)}
         rulebook={rulebook}
+        learning={learning}
+        allowList={allowList}
         onCancel={close}
-        onSave={async (r) => {
+        onSave={async (r, matchedText) => {
           await onSave(r);
+          // The trainee confirmed these links for this text: remember its words for next time.
+          if (matchedText && r.kind === 'event' && r.capabilityCodes.length) {
+            const codes = [...new Set(r.capabilityCodes.flatMap((c) => extractCodes(c).map((p) => p.key)))];
+            await onLearn(learn(learning, matchedText, codes));
+          }
           close();
         }}
       />
@@ -154,7 +166,9 @@ function newRecord(kind: 'event' | 'course' | 'exam'): PortfolioRecord {
 interface FormProps {
   initial: PortfolioRecord;
   rulebook: Rulebook;
-  onSave(r: PortfolioRecord): Promise<void>;
+  learning: Learning;
+  allowList: string[];
+  onSave(r: PortfolioRecord, matchedText?: string): Promise<void>;
   onCancel(): void;
 }
 
@@ -171,9 +185,10 @@ function TriSelect({ value, onChange, label }: { value: TriState; onChange(v: Tr
   );
 }
 
-function EntryForm({ initial, rulebook, onSave, onCancel }: FormProps) {
+function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel }: FormProps) {
   const [r, setR] = useState<PortfolioRecord>(initial);
   const [paste, setPaste] = useState('');
+  const [matchedText, setMatchedText] = useState<string>();
   const problems: string[] = [];
 
   if (r.kind === 'event' && !isValidIsoDate(r.date)) problems.push('Enter the date.');
@@ -182,13 +197,24 @@ function EntryForm({ initial, rulebook, onSave, onCancel }: FormProps) {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!problems.length) await onSave(r);
+    if (!problems.length) await onSave(r, matchedText);
   };
 
   return (
     <form className="panel" onSubmit={save}>
       <h2>{r.kind === 'course' ? 'Course' : r.kind === 'exam' ? 'Exam' : 'Assessment or report'}</h2>
-      {r.kind === 'event' && <EventFields ev={r} set={setR} rulebook={rulebook} paste={paste} setPaste={setPaste} />}
+      {r.kind === 'event' && (
+        <EventFields
+          ev={r}
+          set={setR}
+          rulebook={rulebook}
+          paste={paste}
+          setPaste={setPaste}
+          learning={learning}
+          allowList={allowList}
+          onCheckedText={setMatchedText}
+        />
+      )}
       {r.kind === 'course' && (
         <div className="grid2">
           <label>
@@ -253,12 +279,18 @@ function EventFields({
   rulebook,
   paste,
   setPaste,
+  learning,
+  allowList,
+  onCheckedText,
 }: {
   ev: EvidenceEvent;
   set(e: EvidenceEvent): void;
   rulebook: Rulebook;
   paste: string;
   setPaste(s: string): void;
+  learning: Learning;
+  allowList: string[];
+  onCheckedText(text: string): void;
 }) {
   const setType = (type: EventType) => {
     const next: EvidenceEvent = { ...ev, type };
@@ -416,6 +448,15 @@ function EventFields({
           Kaizen suggests 2 to 3 capabilities from at most 2 domains.
           {linkedDomains.size > 2 && <strong> This entry links {linkedDomains.size} domains.</strong>}
         </p>
+        <SuggestPanel
+          ev={ev}
+          rulebook={rulebook}
+          learning={learning}
+          allowList={allowList}
+          selectedKeys={selectedKeys}
+          onAdd={(code) => toggleCode(code, true)}
+          onCheckedText={onCheckedText}
+        />
         <div className="row">
           <input
             type="text"
