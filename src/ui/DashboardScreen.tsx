@@ -119,9 +119,9 @@ export function DashboardScreen({ settings, rulebook, report, coverage }: Props)
                       {r.reason}
                       {r.requirement.uncertainNote && <span className="muted"> {r.requirement.uncertainNote}</span>}
                     </td>
-                    <td className="small noprint">
+                    <td className="small noprint count">
                       <a href={r.source.url} target="_blank" rel="noreferrer noopener">
-                        RCPCH
+                        RCPCH{r.source.page ? ` p.${r.source.page}` : ''}
                       </a>
                     </td>
                   </tr>

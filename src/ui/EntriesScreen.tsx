@@ -307,7 +307,7 @@ function EventFields({
             <option value="requested">Requested</option>
           </select>
         </label>
-        <TriSelect label="Assessor was a consultant" value={ev.assessorIsConsultant} onChange={(v) => set({ ...ev, assessorIsConsultant: v })} />
+        <TriSelect label="Assessor was a consultant or senior SAS doctor" value={ev.assessorIsConsultant} onChange={(v) => set({ ...ev, assessorIsConsultant: v })} />
         <label className="check">
           <input type="checkbox" checked={ev.significantConcerns} onChange={(e) => set({ ...ev, significantConcerns: e.target.checked })} />
           Assessor raised significant concerns to discuss with the educational supervisor

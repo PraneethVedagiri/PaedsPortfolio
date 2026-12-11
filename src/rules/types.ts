@@ -3,6 +3,8 @@ import type { CourseType, EventType, ExamType, Grade, MandatoryProcedure } from 
 export interface Source {
   title: string;
   url: string;
+  /** Printed page number in the source document, where it helps. */
+  page?: string;
 }
 
 export type Confidence = 'Confirmed' | 'Uncertain';
@@ -17,6 +19,9 @@ export type GradeTarget =
   | { kind: 'notApplicable'; note?: string }
   /** Needs this many inside the current ARCP window. */
   | { kind: 'count'; count: number }
+  /** A count shared by two grades, e.g. 1 HAT across ST1 and ST2. Counts in the current
+   * ARCP window; at the second grade, earlier ones may also count, so the trainee confirms. */
+  | { kind: 'pair'; count: number; grades: [Grade, Grade]; position: 'first' | 'second' }
   /** Must be done once, by the ARCP that closes `dueGrade`. Counts at any date. */
   | { kind: 'milestone'; dueGrade: Grade; dueLabel: string }
   /** The rule is too unclear to check automatically; the trainee confirms by hand. */

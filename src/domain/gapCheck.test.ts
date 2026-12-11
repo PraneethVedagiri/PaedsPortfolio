@@ -109,7 +109,7 @@ describe('acceptance tests from the spec', () => {
       '2026-12-11',
     );
     expect(result(report, 'safeguarding-cbd').countText).toBe('1 of 1');
-    expect(result(report, 'leader').countText).toBe('1 of 1');
+    expect(result(report, 'leader').status).toBe('done');
     expect(result(report, 'cbd').countText).toBe('1 this window');
   });
 
@@ -122,6 +122,47 @@ describe('acceptance tests from the spec', () => {
     const r = result(report, 'doc');
     expect(r.status).toBe('behind');
     expect(r.reason).toMatch(/none by a consultant yet/i);
+  });
+});
+
+describe('Assessment Strategy 2023 table (p.6)', () => {
+  it('HAT is 1 across ST1 and ST2: not a gap at ST1, due at the ST2 ARCP', () => {
+    expect(result(run(settings({ grade: 'ST1' }), [], '2027-06-01'), 'hat').status).toBe('onTrack');
+    expect(result(run(settings({ grade: 'ST2' }), [], '2027-06-01'), 'hat').status).toBe('missing');
+    expect(result(run(settings({ grade: 'ST2' }), [event({ type: 'HAT' })], '2027-06-01'), 'hat').status).toBe('done');
+  });
+
+  it("an earlier HAT outside the window at ST2 is Can't tell, for the trainee to confirm", () => {
+    const s = settings({ grade: 'ST2', lastArcpDate: '2026-06-30', gradeStartDate: '2026-08-05' });
+    const r = result(run(s, [event({ type: 'HAT', date: '2026-01-10' })], '2026-12-11'), 'hat');
+    expect(r.status).toBe('cantTell');
+  });
+
+  it('LEADER is optional at ST1 and ST2, 1 across ST3 and ST4, and 1 per grade at ST5 to ST7', () => {
+    expect(result(run(settings({ grade: 'ST2' }), [], '2027-06-01'), 'leader').status).toBe('notNeeded');
+    expect(result(run(settings({ grade: 'ST3' }), [], '2027-06-01'), 'leader').status).toBe('onTrack');
+    expect(result(run(settings({ grade: 'ST4' }), [], '2027-06-01'), 'leader').status).toBe('missing');
+    expect(result(run(settings({ grade: 'ST6' }), [], '2027-06-01'), 'leader').status).toBe('missing');
+  });
+
+  it('DOC is optional at ST1 to ST3 and 2 at ST4', () => {
+    for (const grade of ['ST1', 'ST2', 'ST3'] as const) {
+      expect(result(run(settings({ grade }), [], '2027-06-01'), 'doc').status).toBe('notNeeded');
+    }
+    expect(result(run(settings({ grade: 'ST4' }), [], '2027-06-01'), 'doc').status).toBe('missing');
+  });
+
+  it('all 3 MRCPCH theory papers are essential at ST3; desirable only at ST2', () => {
+    expect(result(run(settings({ grade: 'ST2' }), [], '2027-06-01'), 'exam-theory').status).toBe('notNeeded');
+    expect(result(run(settings({ grade: 'ST3' }), [], '2027-06-01'), 'exam-theory').status).toBe('missing');
+  });
+
+  it('assessment rules cite the Assessment Strategy page', () => {
+    for (const id of ['hat', 'leader', 'doc', 'safeguarding-cbd', 'msf', 'estr', 'exam-theory']) {
+      const req = rb.requirements.find((r) => r.id === id)!;
+      expect(req.source.page).toBe('6');
+      expect(req.confidence).toBe('Confirmed');
+    }
   });
 });
 

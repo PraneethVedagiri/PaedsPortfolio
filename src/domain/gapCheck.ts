@@ -116,7 +116,7 @@ function evaluateMet(req: Requirement, ctx: Ctx, target: GradeTarget): Met {
   switch (c.kind) {
     case 'eventCount': {
       const inWindow = completed(ctx.events).filter((e) => e.type === c.eventType && isInWindow(e.date, ctx.window));
-      const required = target.kind === 'count' ? target.count : 0;
+      const required = target.kind === 'count' || target.kind === 'pair' ? target.count : 0;
       if (c.consultantRule && inWindow.length > 0 && !inWindow.some((e) => e.assessorIsConsultant === 'yes')) {
         return { met: false, done: inWindow.length, partial: 'none by a consultant yet' };
       }
@@ -214,6 +214,31 @@ function evaluate(req: Requirement, ctx: Ctx): RequirementResult {
         return { ...base, status: 'onTrack', reason: `${done} done; ${expected} expected by now for the time used.`, countText };
       }
       return { ...base, status: 'behind', reason: `${done} done; ${expected} expected by now for the time used.`, countText };
+    }
+
+    case 'pair': {
+      const met = evaluateMet(req, ctx, target);
+      const [a, b] = target.grades;
+      const countText = `${Math.min(met.done ?? 0, target.count)} of ${target.count}`;
+      const across = `${target.count} needed across ${a} and ${b}`;
+      if (met.met) return { ...base, status: 'done', reason: `Done (${across}).`, countText };
+      if (target.position === 'first') {
+        return { ...base, status: 'onTrack', reason: `Not done yet. ${capitalise(across)}, so it is due by your ${b} ARCP.`, countText };
+      }
+      const type = req.check.kind === 'eventCount' ? req.check.eventType : undefined;
+      const earlier = completed(ctx.events).some(
+        (e) => e.type === type && toDayNumber(e.date) < toDayNumber(ctx.window.start),
+      );
+      if (earlier) {
+        return {
+          ...base,
+          status: 'cantTell',
+          reason: `None in this ARCP window, but you have an earlier one. If it was done in ${a}, this is met (${across}).`,
+          countText,
+        };
+      }
+      if (ctx.nearArcp) return { ...base, status: 'missing', reason: `Not done, and your ARCP is close (${across}).`, countText };
+      return { ...base, status: 'onTrack', reason: `Not done yet. Due by your next ARCP (${across}).`, countText };
     }
 
     case 'milestone': {

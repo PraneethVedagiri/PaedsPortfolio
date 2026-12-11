@@ -5,10 +5,11 @@ import type { GradeTarget, Requirement, Rulebook, Source } from './types';
 
 // RCPCH Progress+ rulebook for training year 2026/27.
 //
-// Every rule points to the RCPCH page it came from. The numbers were taken from the
-// project spec, which read them from RCPCH documents through a tool that sometimes
-// misreads tables. BEFORE THIS IS USED FOR A REAL ARCP, a person must check every row
-// against the original Progress+ Assessment table PDF.
+// Every rule points to the RCPCH page it came from. The per-grade numbers were checked
+// against the tables in the RCPCH Progress+ Assessment Strategy, version 2 (approved
+// from 1 August 2023), pages 6 (core) and 7 (specialty), read from the rendered pages
+// so merged cells are seen correctly. The 2027/28 changes (OACS, Professional
+// Conversations, PEAC) are not in that document and are not in this rulebook.
 //
 // To update the rules, change this file only; the app's logic does not need to change.
 
@@ -16,6 +17,10 @@ export const SOURCES = {
   assessmentGuide: {
     title: 'RCPCH Assessment guide (last updated 19 August 2026)',
     url: 'https://www.rcpch.ac.uk/resources/assessment-guide',
+  },
+  assessmentStrategy: {
+    title: 'RCPCH Progress+ Assessment Strategy, version 2 (approved from 1 August 2023)',
+    url: 'https://www.rcpch.ac.uk/resources/rcpch-progress-curriculum-syllabi',
   },
   assessmentTable: {
     title: 'Core and Specialty Progress+ Assessment table (2023)',
@@ -51,6 +56,9 @@ export const SOURCES = {
   },
 } satisfies Record<string, Source>;
 
+/** The Assessment Strategy, at a printed page. Its tables are on pages 6 (core) and 7 (specialty). */
+const strategy = (page: string): Source => ({ ...SOURCES.assessmentStrategy, page });
+
 type Core = { ST1: GradeTarget; ST2: GradeTarget; ST3: GradeTarget; ST4: GradeTarget };
 
 /** Same target for ST5, ST6 and ST7. */
@@ -70,6 +78,13 @@ const beforeTier2: GradeTarget = {
   dueGrade: 'ST3',
   dueLabel: 'needed before tier 2 (ST3 progression point)',
 };
+const pair = (a: Grade, b: Grade): [GradeTarget, GradeTarget] => [
+  { kind: 'pair', count: 1, grades: [a, b], position: 'first' },
+  { kind: 'pair', count: 1, grades: [a, b], position: 'second' },
+];
+const [hat12a, hat12b] = pair('ST1', 'ST2');
+const [pair34a, pair34b] = pair('ST3', 'ST4');
+
 const specialtyDops: GradeTarget = {
   kind: 'confirmByHand',
   note: 'Specialty level: 1 per compulsory procedure in your sub-specialty syllabus. Not checked yet.',
@@ -87,7 +102,7 @@ function mandatoryDops(
     check: procedure,
     perGrade: grades({ ST1: beforeTier2, ST2: beforeTier2, ST3: beforeTier2, ST4: beforeTier2 }, specialtyDops),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   };
 }
 
@@ -98,9 +113,11 @@ const requirements: Requirement[] = [
     label: 'Mini-CEX',
     group: 'Assessments',
     check: { kind: 'eventCount', eventType: 'MINI_CEX' },
-    perGrade: all({ kind: 'noMinimum', note: 'At least 1 by a consultant during core.' }),
+    // Strategy p.8, note 6: at least one of each SLE type assessed by a senior supervisory
+    // clinician (a consultant or senior SAS / specialty doctor).
+    perGrade: all({ kind: 'noMinimum', note: 'At least 1 should be assessed by a consultant or senior SAS doctor.' }),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'cbd',
@@ -109,7 +126,7 @@ const requirements: Requirement[] = [
     check: { kind: 'eventCount', eventType: 'CBD' },
     perGrade: all(noMin),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'acat',
@@ -118,7 +135,7 @@ const requirements: Requirement[] = [
     check: { kind: 'eventCount', eventType: 'ACAT' },
     perGrade: all(optional),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'ecat',
@@ -130,12 +147,12 @@ const requirements: Requirement[] = [
         ST1: { kind: 'optional', note: 'Suggested: 1 acute take and 1 neonatal admission before tier 2.' },
         ST2: { kind: 'optional', note: 'Suggested: 1 acute take and 1 neonatal admission before tier 2.' },
         ST3: { kind: 'optional', note: 'Suggested: 1 acute take and 1 neonatal admission before tier 2.' },
-        ST4: { kind: 'optional', note: 'Suggested: 1 acute take and 1 neonatal admission before tier 2.' },
+        ST4: optional,
       },
       optional,
     ),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'safeguarding-cbd',
@@ -144,7 +161,7 @@ const requirements: Requirement[] = [
     check: { kind: 'eventCount', eventType: 'SAFEGUARDING_CBD' },
     perGrade: all(one),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'msf',
@@ -153,37 +170,38 @@ const requirements: Requirement[] = [
     check: { kind: 'msf', minResponses: 7 },
     perGrade: all(one),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'hat',
     label: 'HAT',
     group: 'Assessments',
     check: { kind: 'eventCount', eventType: 'HAT' },
-    perGrade: grades({ ST1: one, ST2: optional, ST3: one, ST4: optional }, optional),
-    confidence: 'Uncertain',
-    uncertainNote: 'Which grade columns need a HAT did not read cleanly from the Assessment table PDF.',
-    source: SOURCES.assessmentTable,
+    // Strategy p.6: one cell spans ST1 and ST2 ("1"), another spans ST3 and ST4 ("1").
+    perGrade: grades({ ST1: hat12a, ST2: hat12b, ST3: pair34a, ST4: pair34b }, optional),
+    confidence: 'Confirmed',
+    source: strategy('6'),
   },
   {
     id: 'leader',
     label: 'LEADER',
     group: 'Assessments',
     check: { kind: 'eventCount', eventType: 'LEADER' },
-    perGrade: grades({ ST1: optional, ST2: optional, ST3: one, ST4: optional }, one),
-    confidence: 'Uncertain',
-    uncertainNote: 'Which grade columns need a LEADER did not read cleanly from the Assessment table PDF.',
-    source: SOURCES.assessmentTable,
+    // Strategy p.6 and p.7: optional across ST1 and ST2, 1 across ST3 and ST4, then 1 in each of ST5 to ST7.
+    perGrade: grades({ ST1: optional, ST2: optional, ST3: pair34a, ST4: pair34b }, one),
+    confidence: 'Confirmed',
+    source: strategy('6'),
   },
   {
     id: 'doc',
-    label: 'DOC (at least 1 by a consultant)',
+    label: 'DOC (at least 1 by a consultant or senior SAS doctor)',
     group: 'Assessments',
     check: { kind: 'eventCount', eventType: 'DOC', consultantRule: true },
     perGrade: grades({ ST1: optional, ST2: optional, ST3: optional, ST4: { kind: 'count', count: 2 } }, optional),
-    confidence: 'Uncertain',
-    uncertainNote: 'The Assessment guide says 2 at ST4; the ARCP guidance says 5 DOCs during core.',
-    source: SOURCES.assessmentTable,
+    // Strategy p.6: optional across ST1 to ST3, 2 at ST4. The "5 during core" figure in older
+    // ARCP guidance is not in the 2023 Strategy, so 2 at ST4 is used.
+    confidence: 'Confirmed',
+    source: strategy('6'),
   },
 
   // --- Procedures ---------------------------------------------------------------
@@ -221,7 +239,7 @@ const requirements: Requirement[] = [
     ),
     confidence: 'Confirmed',
     uncertainNote: 'Course expiry periods are not confirmed; enter the expiry date from your certificate.',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'course-apls',
@@ -234,7 +252,7 @@ const requirements: Requirement[] = [
     ),
     confidence: 'Confirmed',
     uncertainNote: 'Course expiry periods are not confirmed; enter the expiry date from your certificate.',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'course-safeguarding',
@@ -246,7 +264,7 @@ const requirements: Requirement[] = [
       optional,
     ),
     confidence: 'Confirmed',
-    uncertainNote: 'Also listed at ST4 and ST5; shown here as needed from ST3 onwards.',
+    uncertainNote: 'The Assessment Strategy (p.6 and p.7) lists safeguarding evidence at ST4 to ST7; the progression guidance puts it before tier 2. Shown as needed from ST3 onwards.',
     source: SOURCES.progression,
   },
   {
@@ -258,13 +276,14 @@ const requirements: Requirement[] = [
       {
         ST1: { kind: 'optional' },
         ST2: { kind: 'optional', note: '1 to 2 papers desirable at ST2.' },
-        ST3: { kind: 'milestone', dueGrade: 'ST4', dueLabel: 'all 3 essential by the ST4 progression point' },
-        ST4: { kind: 'milestone', dueGrade: 'ST4', dueLabel: 'all 3 essential by the ST4 progression point' },
+        ST3: { kind: 'milestone', dueGrade: 'ST3', dueLabel: 'all 3 essential at ST3' },
+        ST4: { kind: 'milestone', dueGrade: 'ST3', dueLabel: 'all 3 essential at ST3' },
       },
-      { kind: 'milestone', dueGrade: 'ST4', dueLabel: 'all 3 essential by the ST4 progression point' },
+      { kind: 'milestone', dueGrade: 'ST3', dueLabel: 'all 3 essential at ST3' },
     ),
+    // Strategy p.6: "1-2 written exams (desirable)" at ST2, "All 3 written exams (essential)" at ST3.
     confidence: 'Confirmed',
-    source: SOURCES.progression,
+    source: strategy('6'),
   },
   {
     id: 'exam-clinical',
@@ -280,8 +299,9 @@ const requirements: Requirement[] = [
       },
       { kind: 'milestone', dueGrade: 'ST4', dueLabel: 'essential before ST5' },
     ),
+    // Strategy p.6 ("Essential" at ST4) and p.10 (Membership before progressing beyond core).
     confidence: 'Confirmed',
-    source: SOURCES.progression,
+    source: strategy('6'),
   },
 
   // --- Supervisor reports -------------------------------------------------------
@@ -292,7 +312,7 @@ const requirements: Requirement[] = [
     check: { kind: 'eventCount', eventType: 'ESTR' },
     perGrade: all(one),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'tier2-report',
@@ -304,7 +324,7 @@ const requirements: Requirement[] = [
       { kind: 'notApplicable' },
     ),
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: strategy('6'),
   },
   {
     id: 'start',
@@ -317,7 +337,7 @@ const requirements: Requirement[] = [
     ),
     // ST6 to ST7 only if CCT is on or before 31 March 2028; applied in the gap check.
     confidence: 'Confirmed',
-    source: SOURCES.assessmentGuide,
+    source: SOURCES.assessmentGuide, // CCT cut-off is from the Assessment guide; Strategy p.7 places START at ST6,
   },
 ];
 
@@ -327,9 +347,9 @@ export const RULEBOOK_2026_27: Rulebook = {
   // Assumption: the training year runs August to July. ARCPs dated in this range use this rulebook.
   validFrom: '2026-08-01',
   validTo: '2027-07-31',
-  status: 'Uncertain',
+  status: 'Confirmed',
   summary:
-    'Current RCPCH Progress+ requirements. Numbers must be checked against the original Assessment table PDF before a real ARCP.',
+    'RCPCH Progress+ requirements, checked against the Assessment Strategy v2 tables (pages 6 and 7). Rules that are still unclear are marked Uncertain one by one.',
   sources: Object.values(SOURCES),
   requirements,
   domains: CORE_SYLLABUS_2023_V2,
