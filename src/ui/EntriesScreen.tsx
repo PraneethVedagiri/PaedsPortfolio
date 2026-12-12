@@ -26,6 +26,7 @@ import type { Rulebook } from '../rules/types';
 import { newId, nowStamp } from '../storage/storage';
 import { learn, type Learning } from '../matcher/matcher';
 import { SuggestPanel } from './SuggestPanel';
+import { Icon } from './Icon';
 
 interface Props {
   records: PortfolioRecord[];
@@ -39,6 +40,8 @@ interface Props {
   startAdding?: boolean;
   /** Reports whether an open form has unsaved changes. */
   onDirtyChange?(dirty: boolean): void;
+  /** Called after a save when the form was opened from another screen, to go back there. */
+  onSaved?(what: string): void;
 }
 
 function describe(r: PortfolioRecord): string {
@@ -53,7 +56,7 @@ function dateOf(r: PortfolioRecord): string {
   return r.kind === 'event' ? r.date : r.kind === 'course' ? r.datePassed : r.date ?? '';
 }
 
-export function EntriesScreen({ records, rulebook, learning, allowList, onLearn, onSave, onDelete, startAdding, onDirtyChange }: Props) {
+export function EntriesScreen({ records, rulebook, learning, allowList, onLearn, onSave, onDelete, startAdding, onDirtyChange, onSaved }: Props) {
   const [editing, setEditing] = useState<PortfolioRecord | null>(null);
   const [adding, setAdding] = useState<'event' | 'course' | 'exam' | null>(startAdding ? 'event' : null);
   // The last deleted entry, kept for a few seconds so it can be put back.
@@ -110,6 +113,7 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
           setSavedMsg(`Saved: ${describe(r)}, ${formatDate(dateOf(r))}.`);
           setDeleted(null);
           close();
+          if (onSaved && adding) onSaved(`${describe(r)}, ${formatDate(dateOf(r))}`);
         }}
       />
     );
@@ -117,16 +121,18 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
 
   return (
     <section className="panel">
-      <h2>Entries</h2>
-      <p className="muted">
-        Add each assessment, course and exam by hand. Only the type, date, status and capability codes are kept. Do not
-        type names, places or case details anywhere.
-      </p>
-      <div className="row">
-        <button className="primary" onClick={() => setAdding('event')}>Add assessment or report</button>
-        <button onClick={() => setAdding('course')}>Add course</button>
-        <button onClick={() => setAdding('exam')}>Add exam</button>
+      <div className="row spread">
+        <h2 className="grow">
+          Entries <span className="muted">{records.length}</span>
+        </h2>
+        <button className="primary" onClick={() => setAdding('event')}><Icon name="plus" /> Add assessment or report</button>
+        <button onClick={() => setAdding('course')}><Icon name="plus" /> Add course</button>
+        <button onClick={() => setAdding('exam')}><Icon name="plus" /> Add exam</button>
       </div>
+      <p className="muted small">
+        <Icon name="shield" size={14} /> Only the type, date, status and capability codes are kept. Do not type names,
+        places or case details anywhere.
+      </p>
       <p role="status" className="small">
         {deleted ? (
           <>
@@ -138,7 +144,12 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
         )}
       </p>
       {sorted.length === 0 ? (
-        <p className="empty">No entries yet.</p>
+        <div className="empty-state-box">
+          <Icon name="list" size={40} />
+          <p>
+            <strong>No entries yet.</strong> Import your Kaizen PDF, or add entries with the buttons above.
+          </p>
+        </div>
       ) : (
         <table className="list">
           <thead>
@@ -153,12 +164,16 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
             {sorted.map((r) => (
               <tr key={r.id}>
                 <td>{formatDate(dateOf(r))}</td>
-                <td>{describe(r)}</td>
+                <td>
+                  <span className="type-tag">{describe(r)}</span>
+                </td>
                 <td className="small">{details(r)}</td>
                 <td className="actions">
-                  <button className="link" onClick={() => setEditing(r)} aria-label={`Edit ${describe(r)}, ${formatDate(dateOf(r))}`}>Edit</button>
+                  <button className="link" onClick={() => setEditing(r)} aria-label={`Edit ${describe(r)}, ${formatDate(dateOf(r))}`}>
+                    <Icon name="pencil" size={16} /> Edit
+                  </button>
                   <button className="link danger" onClick={() => remove(r)} aria-label={`Delete ${describe(r)}, ${formatDate(dateOf(r))}`}>
-                    Delete
+                    <Icon name="trash" size={16} /> Delete
                   </button>
                 </td>
               </tr>
@@ -170,18 +185,24 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
   );
 }
 
-function details(r: PortfolioRecord): string {
+function details(r: PortfolioRecord): React.ReactNode {
   if (r.kind === 'course') return r.expiryDate ? `Expires ${formatDate(r.expiryDate)}` : 'No expiry entered';
   if (r.kind === 'exam') return r.passed ? 'Passed' : 'Not passed';
   const bits: string[] = [];
-  if (r.origin === 'pdf') bits.push('From PDF');
   if (r.status !== 'completed') bits.push(r.status === 'draft' ? 'Draft' : 'Requested');
-  if (r.significantConcerns) bits.push('Concerns raised');
   if (r.dops) bits.push(r.dops.competentUnsupervised ? 'Competent unsupervised' : 'Not yet competent unsupervised');
   if (r.dops?.simulated) bits.push('Simulated');
   if (r.msf) bits.push(`${r.msf.responses} responses${r.msf.closed ? '' : ', open'}`);
-  if (r.capabilityCodes.length) bits.push(r.capabilityCodes.join(', '));
-  return bits.join(' · ');
+  return (
+    <div className="tags">
+      {r.origin === 'pdf' && <span className="tag brand">From PDF</span>}
+      {r.significantConcerns && <span className="badge s-missing">Concerns raised</span>}
+      {bits.length > 0 && <span>{bits.join(' · ')}</span>}
+      {r.capabilityCodes.map((c) => (
+        <code key={c} className="code">{c}</code>
+      ))}
+    </div>
+  );
 }
 
 function newRecord(kind: 'event' | 'course' | 'exam'): PortfolioRecord {
@@ -245,6 +266,9 @@ function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel, o
 
   return (
     <form className="panel" onSubmit={save} noValidate>
+      <button type="button" className="link back" onClick={onCancel}>
+        <Icon name="arrowLeft" size={16} /> All entries
+      </button>
       <h2>
         {onDelete ? 'Edit ' : 'Add '}
         {r.kind === 'course' ? 'course' : r.kind === 'exam' ? 'exam' : 'assessment or report'}

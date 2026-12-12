@@ -13,6 +13,7 @@ import { importKey, parseKaizen, type ParsedEvent, type ParseResult } from '../i
 import { readPdfLines } from '../import/pdfText';
 import { applyDecisions, detect, type Decision, type Finding } from '../privacy/guard';
 import { newId, nowStamp } from '../storage/storage';
+import { Icon } from './Icon';
 
 interface Props {
   settings: Settings | null;
@@ -209,10 +210,22 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
   return (
     <section className="panel">
       <h2>Import from Kaizen</h2>
+      <ol className="steps" aria-label="Import steps">
+        <li className={result ? 'done' : 'current'} aria-current={result ? undefined : 'step'}>
+          <span>1</span> Choose PDF
+        </li>
+        <li className={result ? 'current' : ''} aria-current={result ? 'step' : undefined}>
+          <span>2</span> Check entries
+        </li>
+        <li>
+          <span>3</span> Import
+        </li>
+      </ol>
       {!result && (
         <>
           <p className="muted">
-            In Kaizen, open Reports, choose All ePortfolio Report, then Generate and download the PDF. Drop it here.
+            In Kaizen, open <strong>Reports</strong>, choose <strong>All ePortfolio Report</strong>, then{' '}
+            <strong>Generate</strong> and download the PDF.
           </p>
           <label
             className="dropzone"
@@ -224,8 +237,11 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             }}
           >
             <input type="file" accept="application/pdf,.pdf" className="visually-hidden" disabled={busy} onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
-            <strong>Choose or drop the PDF</strong>
-            <span className="small">The file stays on this device. It is read here and never uploaded.</span>
+            <Icon name="upload" size={40} />
+            <strong className="dz-title">Choose or drop your Kaizen PDF</strong>
+            <span className="small muted">
+              <Icon name="shield" size={14} /> The file stays on this device. It is read here and never uploaded.
+            </span>
           </label>
         </>
       )}

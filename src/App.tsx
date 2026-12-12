@@ -10,15 +10,37 @@ import { ImportScreen } from './ui/ImportScreen';
 import { SettingsScreen } from './ui/SettingsScreen';
 import { SetupScreen } from './ui/SetupScreen';
 import { usePortfolio } from './ui/usePortfolio';
+import { Icon, type IconName } from './ui/Icon';
+import { formatDate } from './domain/dates';
 
 export type Tab = 'dashboard' | 'import' | 'entries' | 'capabilities' | 'settings';
-const TABS: [Tab, string][] = [
-  ['dashboard', 'Dashboard'],
-  ['import', 'Import'],
-  ['entries', 'Entries'],
-  ['capabilities', 'Capabilities'],
-  ['settings', 'Settings'],
+const TABS: [Tab, string, IconName][] = [
+  ['dashboard', 'Dashboard', 'grid'],
+  ['import', 'Import', 'upload'],
+  ['entries', 'Entries', 'list'],
+  ['capabilities', 'Capabilities', 'target'],
+  ['settings', 'Settings', 'sliders'],
 ];
+
+function Brand({ children }: { children?: React.ReactNode }) {
+  return (
+    <div className="brandbar">
+      <div className="wrap">
+        <span className="logo">
+          <Icon name="logo" size={20} />
+        </span>
+        <h1>Paeds Portfolio</h1>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const FOOTER = (
+  <footer className="muted small">
+    <Icon name="shield" size={14} /> Your data stays in this browser on this device. Nothing is sent anywhere.
+  </footer>
+);
 
 export function App() {
   const p = usePortfolio();
@@ -38,6 +60,13 @@ export function App() {
     [rulebook, p.settings, p.records, today],
   );
   const coverage = useMemo(() => capabilityCoverage(rulebook, p.records), [rulebook, p.records]);
+
+  // Print everything: open every collapsed section first.
+  useEffect(() => {
+    const open = () => document.querySelectorAll('details').forEach((d) => (d.open = true));
+    window.addEventListener('beforeprint', open);
+    return () => window.removeEventListener('beforeprint', open);
+  }, []);
 
   // Warn before closing the browser tab with unsaved work.
   useEffect(() => {
@@ -72,7 +101,7 @@ export function App() {
     return (
       <>
         <header>
-          <h1>Paeds Portfolio</h1>
+          <Brand />
         </header>
         <main>
           <SetupScreen
@@ -84,7 +113,7 @@ export function App() {
             }}
           />
         </main>
-        <footer className="muted small">Your data stays in this browser on this device. Nothing is sent anywhere.</footer>
+        {FOOTER}
       </>
     );
   }
@@ -93,18 +122,28 @@ export function App() {
   return (
     <>
       <header>
-        <h1>Paeds Portfolio</h1>
-        <nav aria-label="Screens" className="tabs">
-          {TABS.map(([id, label]) => (
-            <button key={id} className={tab === id ? 'tab active' : 'tab'} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
-              {label}
-            </button>
-          ))}
-        </nav>
+        <Brand>
+          <span className="context-pill">
+            {settings.grade} · ARCP {formatDate(settings.nextArcpDate)}
+            {report ? ` · ${Math.max(0, report.daysToArcp)} days` : ''}
+          </span>
+        </Brand>
+        <div className="tabbar">
+          <nav aria-label="Screens" className="wrap tabs">
+            {TABS.map(([id, label, icon]) => (
+              <button key={id} className={tab === id ? 'tab active' : 'tab'} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
+                <Icon name={icon} />
+                {label}
+              </button>
+            ))}
+          </nav>
+        </div>
       </header>
       <main ref={mainRef} tabIndex={-1}>
         {leavingTo && (
-          <div className="panel leave" role="alertdialog" aria-labelledby="leave-msg">
+          <div className="callout c-behind leave" role="alertdialog" aria-labelledby="leave-msg">
+            <Icon name="triangle" size={20} />
+            <div className="grow">
             <p id="leave-msg">
               <strong>You have {dirty} that is not saved.</strong> Leave and discard it?
             </p>
@@ -112,13 +151,15 @@ export function App() {
               <button className="primary" autoFocus onClick={() => setLeavingTo(null)}>Stay</button>
               <button className="danger" onClick={() => go(leavingTo, { force: true })}>Discard and leave</button>
             </div>
+            </div>
           </div>
         )}
         {flash && (
-          <p className="panel note flash" role="status">
-            {flash}{' '}
+          <div className="callout c-done flash" role="status">
+            <Icon name="check" size={20} />
+            <span className="grow">{flash}</span>
             <button className="link" onClick={() => setFlash('')}>Dismiss</button>
-          </p>
+          </div>
         )}
         {tab === 'dashboard' && report && (
           <DashboardScreen
@@ -130,7 +171,9 @@ export function App() {
             onGo={(t, add) => go(t, { add })}
           />
         )}
-        {tab === 'capabilities' && <CapabilitiesScreen coverage={coverage} rulebook={rulebook} grade={settings.grade} />}
+        {tab === 'capabilities' && (
+          <CapabilitiesScreen coverage={coverage} rulebook={rulebook} grade={settings.grade} onAdd={() => go('entries', { add: true })} onImport={() => go('import')} />
+        )}
         {tab === 'entries' && (
           <EntriesScreen
             records={p.records}
@@ -138,6 +181,11 @@ export function App() {
             learning={settings.matcherLearning ?? {}}
             allowList={settings.guardAllowList ?? []}
             startAdding={startAdding}
+            onSaved={
+              startAdding
+                ? (what) => go('dashboard', { force: true, message: `Saved ${what}. The dashboard below includes it.` })
+                : undefined
+            }
             onDirtyChange={(d) => setDirty(d ? 'an entry' : null)}
             onLearn={async (matcherLearning) => {
               await p.saveSettings({ ...settings, matcherLearning });
@@ -179,7 +227,7 @@ export function App() {
           />
         )}
       </main>
-      <footer className="muted small">Your data stays in this browser on this device. Nothing is sent anywhere.</footer>
+      {FOOTER}
     </>
   );
 }

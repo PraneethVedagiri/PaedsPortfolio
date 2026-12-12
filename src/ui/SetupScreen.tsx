@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './Icon';
 import { ErrorSummary, FieldError, type Problem } from './ErrorSummary';
 import { formatDate, isValidIsoDate } from '../domain/dates';
 import { GRADES, type DateRange, type Grade, type LtftPeriod, type Settings } from '../domain/types';
@@ -62,21 +63,34 @@ export function SetupScreen({ settings, onSave, welcome }: Props) {
     <form className="panel" onSubmit={save} noValidate>
       {welcome ? (
         <>
-          <h2>Welcome</h2>
-          <p>
-            Tell us your grade and ARCP dates, and the app will check your portfolio evidence against the ARCP minimums.
-            You can change these later in Settings.
-          </p>
+          <div className="welcome-head">
+            <span className="logo big">
+              <Icon name="logo" size={28} />
+            </span>
+            <div>
+              <h2>Welcome to Paeds Portfolio</h2>
+              <p className="muted">
+                Tell us your grade and ARCP dates, and the app will check your evidence against the ARCP minimums. Takes
+                about a minute. Everything stays on this device.
+              </p>
+            </div>
+          </div>
         </>
       ) : (
         <>
-          <h2>Your training</h2>
+          <h3 className="card-title with-icon">
+            <span className="icon-circle">
+              <Icon name="sliders" size={18} />
+            </span>
+            Your training
+          </h3>
           <p className="muted">These details decide which requirements apply and how pace is worked out.</p>
         </>
       )}
       <ErrorSummary problems={shown} />
 
-      <div className="grid2">
+      <h3 className="form-group-title">Your grade</h3>
+      <div className="grid3">
         <label>
           Grade
           <select value={s.grade} onChange={(e) => set('grade', e.target.value as Grade)}>
@@ -91,11 +105,16 @@ export function SetupScreen({ settings, onSave, welcome }: Props) {
           <FieldError text={errorFor('setup-start')} />
         </label>
         <label>
-          LTFT percentage (100 is full time)
+          LTFT percentage
+          <span className="hint">100 is full time</span>
           <input type="number" {...fieldProps('setup-ltft')} min={1} max={100} value={s.ltftPercent} onChange={(e) => set('ltftPercent', Number(e.target.value))} />
         </label>
+      </div>
+      <h3 className="form-group-title">ARCP dates</h3>
+      <div className="grid3">
         <label>
-          Last ARCP date (leave blank if none in this grade)
+          Last ARCP date
+          <span className="hint">Leave blank if none in this grade</span>
           <input type="date" {...fieldProps('setup-last')} value={s.lastArcpDate ?? ''} onChange={(e) => set('lastArcpDate', e.target.value || undefined)} />
           <FieldError text={errorFor('setup-last')} />
         </label>
@@ -105,15 +124,21 @@ export function SetupScreen({ settings, onSave, welcome }: Props) {
           <FieldError text={errorFor('setup-next')} />
         </label>
         <label>
-          Expected CCT date (if known)
+          Expected CCT date
+          <span className="hint">If known</span>
           <input type="date" value={s.cctDate ?? ''} onChange={(e) => set('cctDate', e.target.value || undefined)} />
-        </label>
-        <label>
-          Weeks before ARCP when unmet items show as Missing
-          <input type="number" min={1} max={52} value={s.missingWindowWeeks} onChange={(e) => set('missingWindowWeeks', Number(e.target.value))} />
         </label>
       </div>
 
+      <details className="more" open={s.ltftPeriods.length + s.oopPeriods.length > 0 || !!errorFor(badPeriod ? `period-${badPeriod.id}` : '') || undefined}>
+        <summary>More options: LTFT periods, time out of programme, missing window</summary>
+        <div className="grid3">
+        <label>
+          Missing window (weeks)
+          <span className="hint">Weeks before ARCP when unmet items show as Missing</span>
+          <input type="number" min={1} max={52} value={s.missingWindowWeeks} onChange={(e) => set('missingWindowWeeks', Number(e.target.value))} />
+        </label>
+        </div>
       <fieldset>
         <legend>Periods at a different LTFT percentage</legend>
         {s.ltftPeriods.map((p, i) => (
@@ -141,13 +166,17 @@ export function SetupScreen({ settings, onSave, welcome }: Props) {
         ))}
         <button type="button" onClick={() => set('oopPeriods', [...s.oopPeriods, { id: newId(), from: '', to: '' }])}>Add time out of programme</button>
       </fieldset>
+      </details>
 
-      <p className="note">
+      <p className="callout c-info small">
+        <Icon name="book" size={18} />
+        <span>
         Rulebook: <strong>{rulebook.trainingYear}</strong>
         {fallback && isValidIsoDate(s.nextArcpDate)
           ? ` (no rulebook covers an ARCP on ${formatDate(s.nextArcpDate)} yet, so the latest one is used)`
           : ''}
         . {rulebook.summary}
+        </span>
       </p>
 
       <div className="row">
