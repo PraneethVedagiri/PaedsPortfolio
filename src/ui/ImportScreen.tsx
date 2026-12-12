@@ -28,6 +28,8 @@ interface TextState {
   raw: string;
   findings: Finding[];
   decisions: (Decision | undefined)[];
+  /** The trainee's edit in progress. Nothing is kept until it is checked again. */
+  draft?: string;
 }
 
 interface Item {
@@ -41,6 +43,8 @@ interface Item {
   dropTexts: boolean;
   /** Strict mode: the trainee has read the text, even with no alerts. */
   checked: boolean;
+  /** Shows text that had no alerts, so it can still be edited. */
+  showTexts?: boolean;
 }
 
 const strictFor = (t?: EventType) => t === 'SAFEGUARDING_CBD';
@@ -79,6 +83,7 @@ export function itemReady(item: Item): boolean {
   if (!item.include) return true;
   if (!item.type || !isValidIsoDate(item.date)) return false;
   if (item.dropTexts || item.texts.length === 0) return true;
+  if (item.texts.some((t) => t.draft !== undefined)) return false;
   const decided = item.texts.every((t) => t.decisions.every((d) => d !== undefined));
   return decided && (!strictFor(item.type) || item.checked);
 }
@@ -140,6 +145,36 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
           ? x
           : { ...x, texts: x.texts.map((tx, k) => (k !== t ? tx : { ...tx, decisions: tx.decisions.map((old, n) => (n === f ? d : old)) })) },
       ),
+    );
+
+  /** Starts, updates or finishes editing a text. Finishing runs the guard again on the edited
+   * text, so every edit is checked before anything can be imported. */
+  const editText = (i: number, t: number, action: 'start' | 'cancel' | 'done' | { draft: string }) =>
+    setItems((xs) =>
+      xs.map((x, j) => {
+        if (j !== i) return x;
+        return {
+          ...x,
+          checked: false,
+          // Keep the text on screen after an edit, even if no alerts are left.
+          showTexts: true,
+          texts: x.texts.map((tx, k) => {
+            if (k !== t) return tx;
+            if (action === 'start') return { ...tx, draft: tx.raw };
+            if (action === 'cancel') return { ...tx, draft: undefined };
+            if (action === 'done') {
+              const raw = (tx.draft ?? tx.raw).trim();
+              const findings = detect(raw, {
+                knownNames: result?.namesForGuard ?? [],
+                allowList: settings?.guardAllowList ?? [],
+                strict: strictFor(x.type),
+              });
+              return { label: tx.label, raw, findings, decisions: findings.map(() => undefined) };
+            }
+            return { ...tx, draft: action.draft };
+          }),
+        };
+      }),
     );
 
   function cancel() {
@@ -256,7 +291,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             {result.generatedOn && ` Report generated ${formatDate(result.generatedOn)}.`}
           </p>
           {order.map(({ x: item, i }) => (
-            <ReviewItem key={item.parsed.index} item={item} onChange={(p) => update(i, p)} onDecide={(t, f, d) => decide(i, t, f, d)} />
+            <ReviewItem key={item.parsed.index} item={item} onChange={(p) => update(i, p)} onDecide={(t, f, d) => decide(i, t, f, d)} onEdit={(t, a) => editText(i, t, a)} />
           ))}
           <div className="row sticky-actions">
             <button className="primary" disabled={notReady > 0 || included.length === 0} onClick={doImport}>
@@ -279,10 +314,12 @@ function ReviewItem({
   item,
   onChange,
   onDecide,
+  onEdit,
 }: {
   item: Item;
   onChange(p: Partial<Item>): void;
   onDecide(text: number, finding: number, d: Decision): void;
+  onEdit(text: number, action: 'start' | 'cancel' | 'done' | { draft: string }): void;
 }) {
   const p = item.parsed;
   const strict = strictFor(item.type);
@@ -328,13 +365,43 @@ function ReviewItem({
               <input type="checkbox" checked={item.dropTexts} onChange={(e) => onChange({ dropTexts: e.target.checked })} />
               Leave out the text (keep the entry without it)
             </label>
+            {!item.dropTexts && alerts === 0 && !strict && (
+              <button className="chip" onClick={() => onChange({ showTexts: !item.showTexts })}>
+                {item.showTexts ? 'Hide text' : 'Show and edit text'}
+              </button>
+            )}
           </div>
-          {!item.dropTexts && (alerts > 0 || strict) &&
+          {!item.dropTexts && (alerts > 0 || strict || item.showTexts) &&
             item.texts.map((t, ti) => (
               <div key={ti} className="text-block">
-                <div className="small muted">{t.label}</div>
-                <Highlighted {...t} />
-                {t.findings.map((f, fi) => (
+                <div className="row small muted">
+                  <span>{t.label}</span>
+                  {t.draft === undefined && (
+                    <button className="chip" onClick={() => onEdit(ti, 'start')}>
+                      Edit text
+                    </button>
+                  )}
+                </div>
+                {t.draft !== undefined ? (
+                  <>
+                    <textarea
+                      aria-label={`Edit ${t.label}`}
+                      value={t.draft}
+                      rows={Math.min(10, Math.max(3, Math.ceil(t.draft.length / 80)))}
+                      onChange={(e) => onEdit(ti, { draft: e.target.value })}
+                    />
+                    <div className="row small">
+                      <button className="primary" onClick={() => onEdit(ti, 'done')}>
+                        Done editing
+                      </button>
+                      <button onClick={() => onEdit(ti, 'cancel')}>Cancel edit</button>
+                      <span className="muted">The edited text is checked again when you finish.</span>
+                    </div>
+                  </>
+                ) : (
+                  <Highlighted {...t} />
+                )}
+                {t.draft === undefined && t.findings.map((f, fi) => (
                   <div key={fi} className="row small finding">
                     <span>
                       “{f.text}”: {f.reason}

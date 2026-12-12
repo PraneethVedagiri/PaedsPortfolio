@@ -15,3 +15,17 @@ python3 scripts/syllabus/gen.py src/rules/syllabus-core-2023-v2.ts src/rules/syl
 Check the counts afterwards (`npm test` does): core 5, 6, 6, 7, 5, 3, 7, 3, 9, 4, 6 (61);
 specialty 3, 5, 4, 4, 7, 6, 3, 3, 5, 3, 4 (47). One specialty capability (domain 5)
 has no full stop in the PDF, so `gen.py` splits it by hand.
+
+## Illustrations (example cases)
+
+`src/rules/syllabus-illustrations.ts` holds the RCPCH Illustrations for each learning outcome,
+shown under "View examples" on the Capabilities screen.
+
+```sh
+python3 scripts/syllabus/illustrations.py core.txt > core-illustrations.json
+python3 scripts/syllabus/illustrations.py spec.txt > spec-illustrations.json
+python3 scripts/syllabus/gen_illustrations.py core-illustrations.json spec-illustrations.json > src/rules/syllabus-illustrations.ts
+```
+
+Expected counts (`npm test` checks): core 6, 11, 9, 18, 11, 8, 6, 7, 14, 9, 10 (109);
+specialty 7, 8, 6, 6, 8, 5, 5, 5, 8, 8, 7 (73).

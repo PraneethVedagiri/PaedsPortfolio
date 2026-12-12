@@ -64,4 +64,26 @@ describe('de-identification guard', () => {
   it('plain clinical text without identifiers raises no alerts', () => {
     expect(detect('Febrile infant with bronchiolitis, managed with high flow oxygen and NG feeds.')).toEqual([]);
   });
+  it('flags named hospitals, practices and wards but not generic ones', () => {
+    const named = [
+      'Transferred to the Royal Hospital overnight.',
+      "Seen at St Mary's Infirmary.",
+      'Admitted to Rainbow Ward.',
+      'Referred from Oakfield Medical Centre.',
+      'Discussed with Imaginary General Hospital.',
+      'Retrieved to Nowhereton Children\'s Hospital NHS Foundation Trust.',
+    ];
+    for (const text of named) {
+      expect(detect(text).map((f) => f.reason), text).toContain('hospital, practice or ward name');
+    }
+    const generic = [
+      'Admitted to the Children\'s Ward.',
+      'Transferred to a District General Hospital.',
+      'Reviewed in the Paediatric Assessment Unit and discharged from Hospital.',
+      'Follow up in GP Surgery.',
+    ];
+    for (const text of generic) {
+      expect(detect(text).map((f) => f.reason), text).not.toContain('hospital, practice or ward name');
+    }
+  });
 });
