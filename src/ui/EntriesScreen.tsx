@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ErrorSummary, type Problem } from './ErrorSummary';
 import { extractCodes } from '../domain/capabilities';
 import { formatDate, isValidIsoDate, todayIso } from '../domain/dates';
 import {
@@ -34,6 +35,10 @@ interface Props {
   onLearn(learning: Learning): Promise<void>;
   onSave(r: PortfolioRecord): Promise<void>;
   onDelete(id: string): Promise<void>;
+  /** Open a new assessment form straight away (from the Dashboard). */
+  startAdding?: boolean;
+  /** Reports whether an open form has unsaved changes. */
+  onDirtyChange?(dirty: boolean): void;
 }
 
 function describe(r: PortfolioRecord): string {
@@ -48,13 +53,34 @@ function dateOf(r: PortfolioRecord): string {
   return r.kind === 'event' ? r.date : r.kind === 'course' ? r.datePassed : r.date ?? '';
 }
 
-export function EntriesScreen({ records, rulebook, learning, allowList, onLearn, onSave, onDelete }: Props) {
+export function EntriesScreen({ records, rulebook, learning, allowList, onLearn, onSave, onDelete, startAdding, onDirtyChange }: Props) {
   const [editing, setEditing] = useState<PortfolioRecord | null>(null);
-  const [adding, setAdding] = useState<'event' | 'course' | 'exam' | null>(null);
+  const [adding, setAdding] = useState<'event' | 'course' | 'exam' | null>(startAdding ? 'event' : null);
+  // The last deleted entry, kept for a few seconds so it can be put back.
+  const [deleted, setDeleted] = useState<PortfolioRecord | null>(null);
+  const [savedMsg, setSavedMsg] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const sorted = [...records].sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
+
+  const remove = (r: PortfolioRecord) => {
+    void onDelete(r.id);
+    setDeleted(r);
+    setSavedMsg('');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setDeleted(null), 10_000);
+  };
+  const undo = async () => {
+    if (!deleted) return;
+    clearTimeout(timer.current);
+    await onSave(deleted);
+    setDeleted(null);
+    setSavedMsg('Entry put back.');
+  };
 
   if (editing || adding) {
     const close = () => {
+      onDirtyChange?.(false);
       setEditing(null);
       setAdding(null);
     };
@@ -65,6 +91,15 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
         learning={learning}
         allowList={allowList}
         onCancel={close}
+        onDirtyChange={onDirtyChange}
+        onDelete={
+          editing
+            ? () => {
+                remove(editing);
+                close();
+              }
+            : undefined
+        }
         onSave={async (r, matchedText) => {
           await onSave(r);
           // The trainee confirmed these links for this text: remember its words for next time.
@@ -72,6 +107,8 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
             const codes = [...new Set(r.capabilityCodes.flatMap((c) => extractCodes(c).map((p) => p.key)))];
             await onLearn(learn(learning, matchedText, codes));
           }
+          setSavedMsg(`Saved: ${describe(r)}, ${formatDate(dateOf(r))}.`);
+          setDeleted(null);
           close();
         }}
       />
@@ -90,6 +127,16 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
         <button onClick={() => setAdding('course')}>Add course</button>
         <button onClick={() => setAdding('exam')}>Add exam</button>
       </div>
+      <p role="status" className="small">
+        {deleted ? (
+          <>
+            Deleted: {describe(deleted)}, {formatDate(dateOf(deleted))}.{' '}
+            <button className="link" onClick={undo}>Undo</button>
+          </>
+        ) : (
+          savedMsg
+        )}
+      </p>
       {sorted.length === 0 ? (
         <p className="empty">No entries yet.</p>
       ) : (
@@ -109,13 +156,8 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
                 <td>{describe(r)}</td>
                 <td className="small">{details(r)}</td>
                 <td className="actions">
-                  <button className="link" onClick={() => setEditing(r)}>Edit</button>
-                  <button
-                    className="link danger"
-                    onClick={() => {
-                      if (confirmDelete()) void onDelete(r.id);
-                    }}
-                  >
+                  <button className="link" onClick={() => setEditing(r)} aria-label={`Edit ${describe(r)}, ${formatDate(dateOf(r))}`}>Edit</button>
+                  <button className="link danger" onClick={() => remove(r)} aria-label={`Delete ${describe(r)}, ${formatDate(dateOf(r))}`}>
                     Delete
                   </button>
                 </td>
@@ -126,11 +168,6 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
       )}
     </section>
   );
-}
-
-// window.confirm would block browser automation; a native dialog is fine for a real user.
-function confirmDelete(): boolean {
-  return typeof window === 'undefined' || window.confirm('Delete this entry?');
 }
 
 function details(r: PortfolioRecord): string {
@@ -170,6 +207,8 @@ interface FormProps {
   allowList: string[];
   onSave(r: PortfolioRecord, matchedText?: string): Promise<void>;
   onCancel(): void;
+  onDelete?(): void;
+  onDirtyChange?(dirty: boolean): void;
 }
 
 function TriSelect({ value, onChange, label }: { value: TriState; onChange(v: TriState): void; label: string }) {
@@ -185,24 +224,32 @@ function TriSelect({ value, onChange, label }: { value: TriState; onChange(v: Tr
   );
 }
 
-function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel }: FormProps) {
+function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel, onDelete, onDirtyChange }: FormProps) {
   const [r, setR] = useState<PortfolioRecord>(initial);
   const [paste, setPaste] = useState('');
   const [matchedText, setMatchedText] = useState<string>();
-  const problems: string[] = [];
+  const [submitted, setSubmitted] = useState(false);
+  const problems: Problem[] = [];
+  const dirty = r !== initial || paste !== '';
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
-  if (r.kind === 'event' && !isValidIsoDate(r.date)) problems.push('Enter the date.');
-  if (r.kind === 'course' && !isValidIsoDate(r.datePassed)) problems.push('Enter the date passed.');
-  if (r.kind === 'course' && r.expiryDate && !isValidIsoDate(r.expiryDate)) problems.push('The expiry date is not valid.');
+  if (r.kind === 'event' && !isValidIsoDate(r.date)) problems.push({ field: 'entry-date', text: 'Enter the date.' });
+  if (r.kind === 'course' && !isValidIsoDate(r.datePassed)) problems.push({ field: 'entry-date', text: 'Enter the date passed.' });
+  if (r.kind === 'course' && r.expiryDate && !isValidIsoDate(r.expiryDate)) problems.push({ field: 'entry-expiry', text: 'The expiry date is not valid.' });
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitted(true);
     if (!problems.length) await onSave(r, matchedText);
   };
 
   return (
-    <form className="panel" onSubmit={save}>
-      <h2>{r.kind === 'course' ? 'Course' : r.kind === 'exam' ? 'Exam' : 'Assessment or report'}</h2>
+    <form className="panel" onSubmit={save} noValidate>
+      <h2>
+        {onDelete ? 'Edit ' : 'Add '}
+        {r.kind === 'course' ? 'course' : r.kind === 'exam' ? 'exam' : 'assessment or report'}
+      </h2>
+      <ErrorSummary problems={submitted ? problems : []} />
       {r.kind === 'event' && (
         <EventFields
           ev={r}
@@ -227,11 +274,11 @@ function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel }:
           </label>
           <label>
             Date passed
-            <input type="date" value={r.datePassed} onChange={(e) => setR({ ...r, datePassed: e.target.value })} required />
+            <input type="date" id="entry-date" value={r.datePassed} onChange={(e) => setR({ ...r, datePassed: e.target.value })} required />
           </label>
           <label>
             Expiry date (from your certificate; blank if none)
-            <input type="date" value={r.expiryDate ?? ''} onChange={(e) => setR({ ...r, expiryDate: e.target.value || undefined })} />
+            <input type="date" id="entry-expiry" value={r.expiryDate ?? ''} onChange={(e) => setR({ ...r, expiryDate: e.target.value || undefined })} />
           </label>
         </div>
       )}
@@ -258,16 +305,14 @@ function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel }:
           </label>
         </div>
       )}
-      {problems.length > 0 && (
-        <ul className="problems">
-          {problems.map((p) => (
-            <li key={p}>{p}</li>
-          ))}
-        </ul>
-      )}
-      <div className="row">
-        <button type="submit" className="primary" disabled={problems.length > 0}>Save entry</button>
+      <div className="row sticky-actions">
+        <button type="submit" className="primary">Save entry</button>
         <button type="button" onClick={onCancel}>Cancel</button>
+        {onDelete && (
+          <button type="button" className="danger push-right" onClick={onDelete}>
+            Delete entry
+          </button>
+        )}
       </div>
     </form>
   );
@@ -330,7 +375,7 @@ function EventFields({
         </label>
         <label>
           Date
-          <input type="date" value={ev.date} onChange={(e) => set({ ...ev, date: e.target.value })} required />
+          <input type="date" id="entry-date" value={ev.date} onChange={(e) => set({ ...ev, date: e.target.value })} required />
         </label>
         <label>
           Status
@@ -476,6 +521,8 @@ function EventFields({
             ))}
           </p>
         )}
+        <details className="all-caps">
+          <summary>Choose from all capabilities</summary>
         {rulebook.domains.map((d) => (
           <details key={d.number}>
             <summary>
@@ -511,6 +558,7 @@ function EventFields({
             </div>
           </details>
         ))}
+        </details>
       </fieldset>
     </>
   );

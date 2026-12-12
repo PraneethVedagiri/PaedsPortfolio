@@ -77,7 +77,13 @@ export function SuggestPanel({ ev, rulebook, learning, allowList, selectedKeys, 
         </label>
       )}
       {suggestions.length === 0 ? (
-        <p className="small muted">{source ? 'No suggestions for this text.' : 'Add some text to see suggestions.'}</p>
+        <p className="small muted">
+          {source
+            ? 'No suggestions for this text.'
+            : draft.trim()
+              ? `Choose Redact or Not identifying for each highlighted word${strict ? ', and tick the safeguarding confirmation,' : ''} to see suggestions.`
+              : 'Add some text to see suggestions.'}
+        </p>
       ) : (
         <ol className="suggestions">
           {suggestions.map((s) => (
