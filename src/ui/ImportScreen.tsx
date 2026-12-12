@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatDate, isValidIsoDate } from '../domain/dates';
 import {
   EVENT_TYPE_LABELS,
@@ -13,11 +13,14 @@ import { importKey, parseKaizen, type ParsedEvent, type ParseResult } from '../i
 import { readPdfLines } from '../import/pdfText';
 import { applyDecisions, detect, type Decision, type Finding } from '../privacy/guard';
 import { newId, nowStamp } from '../storage/storage';
+import { Icon } from './Icon';
 
 interface Props {
   settings: Settings | null;
   records: PortfolioRecord[];
   onImport(records: EvidenceEvent[], settingsPatch: Partial<Settings>): Promise<void>;
+  /** Reports whether a review is in progress, so leaving the screen can warn first. */
+  onDirtyChange?(dirty: boolean): void;
 }
 
 interface TextState {
@@ -66,6 +69,16 @@ function buildItems(result: ParseResult, existing: Set<string>, allowList: strin
   });
 }
 
+/** Says what is still needed before an entry can be imported. */
+function pendingReason(item: Item): string {
+  if (!item.type) return 'choose a type.';
+  if (!isValidIsoDate(item.date)) return 'enter a date.';
+  if (item.texts.some((t) => (t as { draft?: string }).draft !== undefined)) return 'finish editing the text.';
+  if (!item.texts.every((t) => t.decisions.every((d) => d !== undefined)))
+    return 'choose Redact or Not identifying for each highlighted word, or leave out the text.';
+  return 'tick the safeguarding confirmation below the text.';
+}
+
 export function itemReady(item: Item): boolean {
   if (!item.include) return true;
   if (!item.type || !isValidIsoDate(item.date)) return false;
@@ -92,11 +105,12 @@ function Highlighted({ raw: text, findings, decisions }: TextState) {
   return <p className="guard-text">{parts}</p>;
 }
 
-export function ImportScreen({ settings, records, onImport }: Props) {
+export function ImportScreen({ settings, records, onImport, onDirtyChange }: Props) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ParseResult | null>(null);
   const [items, setItems] = useState<Item[]>([]);
+  useEffect(() => onDirtyChange?.(result !== null), [result, onDirtyChange]);
 
   const existingKeys = useMemo(
     () => new Set(records.filter((r): r is EvidenceEvent => r.kind === 'event' && !!r.importKey).map((r) => r.importKey!)),
@@ -216,6 +230,12 @@ export function ImportScreen({ settings, records, onImport }: Props) {
     setStatus(`Imported ${out.length} entries. The PDF and every name in it have been discarded.`);
   }
 
+  function goToNextPending() {
+    const el = document.querySelector<HTMLElement>('article.review.pending');
+    el?.scrollIntoView({ block: 'center' });
+    el?.focus();
+  }
+
   const included = items.filter((x) => x.include);
   const notReady = included.filter((x) => !itemReady(x)).length;
   const order = items
@@ -225,10 +245,22 @@ export function ImportScreen({ settings, records, onImport }: Props) {
   return (
     <section className="panel">
       <h2>Import from Kaizen</h2>
+      <ol className="steps" aria-label="Import steps">
+        <li className={result ? 'done' : 'current'} aria-current={result ? undefined : 'step'}>
+          <span>1</span> Choose PDF
+        </li>
+        <li className={result ? 'current' : ''} aria-current={result ? 'step' : undefined}>
+          <span>2</span> Check entries
+        </li>
+        <li>
+          <span>3</span> Import
+        </li>
+      </ol>
       {!result && (
         <>
           <p className="muted">
-            In Kaizen, open Reports, choose All ePortfolio Report, then Generate and download the PDF. Drop it here.
+            In Kaizen, open <strong>Reports</strong>, choose <strong>All ePortfolio Report</strong>, then{' '}
+            <strong>Generate</strong> and download the PDF.
           </p>
           <label
             className="dropzone"
@@ -239,9 +271,12 @@ export function ImportScreen({ settings, records, onImport }: Props) {
               if (f) void readFile(f);
             }}
           >
-            <input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
-            <strong>Choose or drop the PDF</strong>
-            <span className="small">The file stays on this device. It is read here and never uploaded.</span>
+            <input type="file" accept="application/pdf,.pdf" className="visually-hidden" disabled={busy} onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
+            <Icon name="upload" size={40} />
+            <strong className="dz-title">Choose or drop your Kaizen PDF</strong>
+            <span className="small muted">
+              <Icon name="shield" size={14} /> The file stays on this device. It is read here and never uploaded.
+            </span>
           </label>
         </>
       )}
@@ -263,7 +298,11 @@ export function ImportScreen({ settings, records, onImport }: Props) {
               Import {included.length} {included.length === 1 ? 'entry' : 'entries'}
             </button>
             <button onClick={cancel}>Cancel</button>
-            {notReady > 0 && <span className="small">{notReady} still need checking.</span>}
+            {notReady > 0 && (
+              <button className="link" onClick={goToNextPending}>
+                {notReady} still {notReady === 1 ? 'needs' : 'need'} checking: go to next
+              </button>
+            )}
           </div>
         </>
       )}
@@ -287,7 +326,8 @@ function ReviewItem({
   const alerts = item.texts.reduce((a, t) => a + t.findings.length, 0);
   const ready = itemReady(item);
   return (
-    <article className={`review ${item.include ? '' : 'excluded'} ${ready ? '' : 'pending'}`}>
+    <article className={`review ${item.include ? '' : 'excluded'} ${ready ? '' : 'pending'}`} tabIndex={-1}>
+      {!ready && <p className="small warn"><strong>Needs checking:</strong> {pendingReason(item)}</p>}
       <div className="row">
         <label className="check">
           <input type="checkbox" checked={item.include} onChange={(e) => onChange({ include: e.target.checked })} />

@@ -177,6 +177,8 @@ export interface Settings extends BaseRecord {
   missingWindowWeeks: number;
   /** The last Kaizen PDF imported, for the data freshness line. */
   lastImport?: { generatedOn?: IsoDate; importedAt: string; events: number };
+  /** When a backup was last downloaded, for the backup reminder. */
+  lastBackupAt?: string;
   /** Words the trainee marked "Not identifying", so the guard does not flag them again. */
   guardAllowList?: string[];
   /** Matcher learning from confirmed links: code -> word stem -> count. On this device only. */

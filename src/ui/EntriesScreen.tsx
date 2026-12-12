@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ErrorSummary, type Problem } from './ErrorSummary';
 import { extractCodes } from '../domain/capabilities';
 import { formatDate, isValidIsoDate, todayIso } from '../domain/dates';
 import {
@@ -25,6 +26,7 @@ import type { Rulebook } from '../rules/types';
 import { newId, nowStamp } from '../storage/storage';
 import { learn, type Learning } from '../matcher/matcher';
 import { SuggestPanel } from './SuggestPanel';
+import { Icon } from './Icon';
 
 interface Props {
   records: PortfolioRecord[];
@@ -34,6 +36,12 @@ interface Props {
   onLearn(learning: Learning): Promise<void>;
   onSave(r: PortfolioRecord): Promise<void>;
   onDelete(id: string): Promise<void>;
+  /** Open a new assessment form straight away (from the Dashboard). */
+  startAdding?: boolean;
+  /** Reports whether an open form has unsaved changes. */
+  onDirtyChange?(dirty: boolean): void;
+  /** Called after a save when the form was opened from another screen, to go back there. */
+  onSaved?(what: string): void;
 }
 
 function describe(r: PortfolioRecord): string {
@@ -48,13 +56,34 @@ function dateOf(r: PortfolioRecord): string {
   return r.kind === 'event' ? r.date : r.kind === 'course' ? r.datePassed : r.date ?? '';
 }
 
-export function EntriesScreen({ records, rulebook, learning, allowList, onLearn, onSave, onDelete }: Props) {
+export function EntriesScreen({ records, rulebook, learning, allowList, onLearn, onSave, onDelete, startAdding, onDirtyChange, onSaved }: Props) {
   const [editing, setEditing] = useState<PortfolioRecord | null>(null);
-  const [adding, setAdding] = useState<'event' | 'course' | 'exam' | null>(null);
+  const [adding, setAdding] = useState<'event' | 'course' | 'exam' | null>(startAdding ? 'event' : null);
+  // The last deleted entry, kept for a few seconds so it can be put back.
+  const [deleted, setDeleted] = useState<PortfolioRecord | null>(null);
+  const [savedMsg, setSavedMsg] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const sorted = [...records].sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
+
+  const remove = (r: PortfolioRecord) => {
+    void onDelete(r.id);
+    setDeleted(r);
+    setSavedMsg('');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setDeleted(null), 10_000);
+  };
+  const undo = async () => {
+    if (!deleted) return;
+    clearTimeout(timer.current);
+    await onSave(deleted);
+    setDeleted(null);
+    setSavedMsg('Entry put back.');
+  };
 
   if (editing || adding) {
     const close = () => {
+      onDirtyChange?.(false);
       setEditing(null);
       setAdding(null);
     };
@@ -65,6 +94,15 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
         learning={learning}
         allowList={allowList}
         onCancel={close}
+        onDirtyChange={onDirtyChange}
+        onDelete={
+          editing
+            ? () => {
+                remove(editing);
+                close();
+              }
+            : undefined
+        }
         onSave={async (r, matchedText) => {
           await onSave(r);
           // The trainee confirmed these links for this text: remember its words for next time.
@@ -72,7 +110,10 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
             const codes = [...new Set(r.capabilityCodes.flatMap((c) => extractCodes(c).map((p) => p.key)))];
             await onLearn(learn(learning, matchedText, codes));
           }
+          setSavedMsg(`Saved: ${describe(r)}, ${formatDate(dateOf(r))}.`);
+          setDeleted(null);
           close();
+          if (onSaved && adding) onSaved(`${describe(r)}, ${formatDate(dateOf(r))}`);
         }}
       />
     );
@@ -80,18 +121,35 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
 
   return (
     <section className="panel">
-      <h2>Entries</h2>
-      <p className="muted">
-        Add each assessment, course and exam by hand. Only the type, date, status and capability codes are kept. Do not
-        type names, places or case details anywhere.
-      </p>
-      <div className="row">
-        <button className="primary" onClick={() => setAdding('event')}>Add assessment or report</button>
-        <button onClick={() => setAdding('course')}>Add course</button>
-        <button onClick={() => setAdding('exam')}>Add exam</button>
+      <div className="row spread">
+        <h2 className="grow">
+          Entries <span className="muted">{records.length}</span>
+        </h2>
+        <button className="primary" onClick={() => setAdding('event')}><Icon name="plus" /> Add assessment or report</button>
+        <button onClick={() => setAdding('course')}><Icon name="plus" /> Add course</button>
+        <button onClick={() => setAdding('exam')}><Icon name="plus" /> Add exam</button>
       </div>
+      <p className="muted small">
+        <Icon name="shield" size={14} /> Only the type, date, status and capability codes are kept. Do not type names,
+        places or case details anywhere.
+      </p>
+      <p role="status" className="small">
+        {deleted ? (
+          <>
+            Deleted: {describe(deleted)}, {formatDate(dateOf(deleted))}.{' '}
+            <button className="link" onClick={undo}>Undo</button>
+          </>
+        ) : (
+          savedMsg
+        )}
+      </p>
       {sorted.length === 0 ? (
-        <p className="empty">No entries yet.</p>
+        <div className="empty-state-box">
+          <Icon name="list" size={40} />
+          <p>
+            <strong>No entries yet.</strong> Import your Kaizen PDF, or add entries with the buttons above.
+          </p>
+        </div>
       ) : (
         <table className="list">
           <thead>
@@ -106,17 +164,16 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
             {sorted.map((r) => (
               <tr key={r.id}>
                 <td>{formatDate(dateOf(r))}</td>
-                <td>{describe(r)}</td>
+                <td>
+                  <span className="type-tag">{describe(r)}</span>
+                </td>
                 <td className="small">{details(r)}</td>
                 <td className="actions">
-                  <button className="link" onClick={() => setEditing(r)}>Edit</button>
-                  <button
-                    className="link danger"
-                    onClick={() => {
-                      if (confirmDelete()) void onDelete(r.id);
-                    }}
-                  >
-                    Delete
+                  <button className="link" onClick={() => setEditing(r)} aria-label={`Edit ${describe(r)}, ${formatDate(dateOf(r))}`}>
+                    <Icon name="pencil" size={16} /> Edit
+                  </button>
+                  <button className="link danger" onClick={() => remove(r)} aria-label={`Delete ${describe(r)}, ${formatDate(dateOf(r))}`}>
+                    <Icon name="trash" size={16} /> Delete
                   </button>
                 </td>
               </tr>
@@ -128,23 +185,24 @@ export function EntriesScreen({ records, rulebook, learning, allowList, onLearn,
   );
 }
 
-// window.confirm would block browser automation; a native dialog is fine for a real user.
-function confirmDelete(): boolean {
-  return typeof window === 'undefined' || window.confirm('Delete this entry?');
-}
-
-function details(r: PortfolioRecord): string {
+function details(r: PortfolioRecord): React.ReactNode {
   if (r.kind === 'course') return r.expiryDate ? `Expires ${formatDate(r.expiryDate)}` : 'No expiry entered';
   if (r.kind === 'exam') return r.passed ? 'Passed' : 'Not passed';
   const bits: string[] = [];
-  if (r.origin === 'pdf') bits.push('From PDF');
   if (r.status !== 'completed') bits.push(r.status === 'draft' ? 'Draft' : 'Requested');
-  if (r.significantConcerns) bits.push('Concerns raised');
   if (r.dops) bits.push(r.dops.competentUnsupervised ? 'Competent unsupervised' : 'Not yet competent unsupervised');
   if (r.dops?.simulated) bits.push('Simulated');
   if (r.msf) bits.push(`${r.msf.responses} responses${r.msf.closed ? '' : ', open'}`);
-  if (r.capabilityCodes.length) bits.push(r.capabilityCodes.join(', '));
-  return bits.join(' · ');
+  return (
+    <div className="tags">
+      {r.origin === 'pdf' && <span className="tag brand">From PDF</span>}
+      {r.significantConcerns && <span className="badge s-missing">Concerns raised</span>}
+      {bits.length > 0 && <span>{bits.join(' · ')}</span>}
+      {r.capabilityCodes.map((c) => (
+        <code key={c} className="code">{c}</code>
+      ))}
+    </div>
+  );
 }
 
 function newRecord(kind: 'event' | 'course' | 'exam'): PortfolioRecord {
@@ -170,6 +228,8 @@ interface FormProps {
   allowList: string[];
   onSave(r: PortfolioRecord, matchedText?: string): Promise<void>;
   onCancel(): void;
+  onDelete?(): void;
+  onDirtyChange?(dirty: boolean): void;
 }
 
 function TriSelect({ value, onChange, label }: { value: TriState; onChange(v: TriState): void; label: string }) {
@@ -185,24 +245,35 @@ function TriSelect({ value, onChange, label }: { value: TriState; onChange(v: Tr
   );
 }
 
-function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel }: FormProps) {
+function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel, onDelete, onDirtyChange }: FormProps) {
   const [r, setR] = useState<PortfolioRecord>(initial);
   const [paste, setPaste] = useState('');
   const [matchedText, setMatchedText] = useState<string>();
-  const problems: string[] = [];
+  const [submitted, setSubmitted] = useState(false);
+  const problems: Problem[] = [];
+  const dirty = r !== initial || paste !== '';
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
-  if (r.kind === 'event' && !isValidIsoDate(r.date)) problems.push('Enter the date.');
-  if (r.kind === 'course' && !isValidIsoDate(r.datePassed)) problems.push('Enter the date passed.');
-  if (r.kind === 'course' && r.expiryDate && !isValidIsoDate(r.expiryDate)) problems.push('The expiry date is not valid.');
+  if (r.kind === 'event' && !isValidIsoDate(r.date)) problems.push({ field: 'entry-date', text: 'Enter the date.' });
+  if (r.kind === 'course' && !isValidIsoDate(r.datePassed)) problems.push({ field: 'entry-date', text: 'Enter the date passed.' });
+  if (r.kind === 'course' && r.expiryDate && !isValidIsoDate(r.expiryDate)) problems.push({ field: 'entry-expiry', text: 'The expiry date is not valid.' });
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitted(true);
     if (!problems.length) await onSave(r, matchedText);
   };
 
   return (
-    <form className="panel" onSubmit={save}>
-      <h2>{r.kind === 'course' ? 'Course' : r.kind === 'exam' ? 'Exam' : 'Assessment or report'}</h2>
+    <form className="panel" onSubmit={save} noValidate>
+      <button type="button" className="link back" onClick={onCancel}>
+        <Icon name="arrowLeft" size={16} /> All entries
+      </button>
+      <h2>
+        {onDelete ? 'Edit ' : 'Add '}
+        {r.kind === 'course' ? 'course' : r.kind === 'exam' ? 'exam' : 'assessment or report'}
+      </h2>
+      <ErrorSummary problems={submitted ? problems : []} />
       {r.kind === 'event' && (
         <EventFields
           ev={r}
@@ -227,11 +298,11 @@ function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel }:
           </label>
           <label>
             Date passed
-            <input type="date" value={r.datePassed} onChange={(e) => setR({ ...r, datePassed: e.target.value })} required />
+            <input type="date" id="entry-date" value={r.datePassed} onChange={(e) => setR({ ...r, datePassed: e.target.value })} required />
           </label>
           <label>
             Expiry date (from your certificate; blank if none)
-            <input type="date" value={r.expiryDate ?? ''} onChange={(e) => setR({ ...r, expiryDate: e.target.value || undefined })} />
+            <input type="date" id="entry-expiry" value={r.expiryDate ?? ''} onChange={(e) => setR({ ...r, expiryDate: e.target.value || undefined })} />
           </label>
         </div>
       )}
@@ -258,16 +329,14 @@ function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel }:
           </label>
         </div>
       )}
-      {problems.length > 0 && (
-        <ul className="problems">
-          {problems.map((p) => (
-            <li key={p}>{p}</li>
-          ))}
-        </ul>
-      )}
-      <div className="row">
-        <button type="submit" className="primary" disabled={problems.length > 0}>Save entry</button>
+      <div className="row sticky-actions">
+        <button type="submit" className="primary">Save entry</button>
         <button type="button" onClick={onCancel}>Cancel</button>
+        {onDelete && (
+          <button type="button" className="danger push-right" onClick={onDelete}>
+            Delete entry
+          </button>
+        )}
       </div>
     </form>
   );
@@ -330,7 +399,7 @@ function EventFields({
         </label>
         <label>
           Date
-          <input type="date" value={ev.date} onChange={(e) => set({ ...ev, date: e.target.value })} required />
+          <input type="date" id="entry-date" value={ev.date} onChange={(e) => set({ ...ev, date: e.target.value })} required />
         </label>
         <label>
           Status
@@ -476,6 +545,8 @@ function EventFields({
             ))}
           </p>
         )}
+        <details className="all-caps">
+          <summary>Choose from all capabilities</summary>
         {rulebook.domains.map((d) => (
           <details key={d.number}>
             <summary>
@@ -511,6 +582,7 @@ function EventFields({
             </div>
           </details>
         ))}
+        </details>
       </fieldset>
     </>
   );
