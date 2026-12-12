@@ -52,3 +52,22 @@ Capabilities and Settings. Each item notes the card it was implemented under, or
 - First run: a single welcome Set up page, then the Dashboard with an empty state offering **Import your Kaizen
   PDF** or **Add an entry by hand**.
 - Main loop: Dashboard → Next steps → Import or add by hand → back to Dashboard with a confirmation.
+
+## Visual design pass (PP-45 to PP-50)
+
+A second run of the agent, focused on look and feel ("bland and unintuitive"), led to these changes:
+
+- **PP-45 Tokens and brand.** New teal brand colour, status colours with tinted backgrounds (AA contrast in light and
+  dark), shadows, radii and a type scale. Inline SVG icons (`src/ui/Icon.tsx`), with nothing loaded from other sites.
+- **PP-46 Header.** A brand bar with a logo and a context pill (grade, ARCP date, days left), plus tabs with icons.
+- **PP-47 Dashboard.** A summary card with a progress ring, a one-line headline, a stacked status bar with clickable
+  legend, and an ARCP countdown. Next steps become action rows, requirement groups become cards with progress bars,
+  and status pills get icons. The "About these numbers" note moves to the bottom. Before any evidence is added, the
+  screen shows only a start card, with no alarming counts.
+- **PP-48 Capabilities.** A domain overview grid with bars. Domains are collapsed by default, and the pink error rows
+  are gone. "Add evidence" and "Import PDF" buttons mean the screen is no longer a dead end.
+- **PP-49 Import, Entries, Set up.** A step indicator and a large dropzone on Import. Entry type tags, code chips and
+  icon buttons on Entries. Set up is grouped into "Your grade" and "ARCP dates", with rare options under "More
+  options".
+- **PP-50 Settings and flow gaps.** Settings is split into cards. Restore now asks before replacing everything, and an
+  entry added from the Dashboard returns you there with a confirmation. Printing opens every collapsed section.
