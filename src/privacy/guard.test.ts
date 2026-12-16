@@ -1,6 +1,6 @@
 // Made-up text only.
 import { describe, expect, it } from 'vitest';
-import { applyDecisions, detect, isValidNhsNumber } from './guard';
+import { applyDecisions, detect, isValidNhsNumber, Placeholders } from './guard';
 
 const kinds = (t: string, o = {}) => detect(t, o).map((f) => f.reason);
 
@@ -34,7 +34,7 @@ describe('de-identification guard', () => {
     const text = 'Seen with Dr Quillon on the ward.';
     const f = detect(text, { knownNames: ['Quillon'] });
     const out = applyDecisions(text, f, f.map(() => 'redact'));
-    expect(out).toBe('Seen with Dr [NAME] on the ward.');
+    expect(out).toBe('Seen with Dr A on the ward.');
     expect(out).not.toContain('Quillon');
   });
 
@@ -85,5 +85,15 @@ describe('de-identification guard', () => {
     for (const text of generic) {
       expect(detect(text).map((f) => f.reason), text).not.toContain('hospital, practice or ward name');
     }
+  });
+  it('replaces redacted details with generic letters, the same letter for the same name', () => {
+    const text = 'Zebedee saw Ottoline at Royal Hospital. Zebedee called on 03/02/2026.';
+    const f = detect(text, { knownNames: ['Zebedee', 'Ottoline'] });
+    const ph = new Placeholders();
+    expect(applyDecisions(text, f, f.map(() => 'redact'), ph)).toBe('A saw B at X. A called on [date].');
+    // Shared across the texts of one entry.
+    const more = 'Ottoline agreed.';
+    const g = detect(more, { knownNames: ['Ottoline'] });
+    expect(applyDecisions(more, g, g.map(() => 'redact'), ph)).toBe('B agreed.');
   });
 });

@@ -35,6 +35,6 @@ describe('keyword matcher', () => {
   });
 
   it('ignores redaction labels', () => {
-    expect(suggest(rb, '[NAME] [PLACE] [DATE]')).toEqual([]);
+    expect(suggest(rb, '[NAME] [PLACE] [DATE] [date] [number] [contact]')).toEqual([]);
   });
 });

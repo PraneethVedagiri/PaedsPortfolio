@@ -30,7 +30,7 @@ export function stem(word: string): string {
 
 export function tokens(text: string): { word: string; stem: string }[] {
   // Redaction labels such as [NAME] are not words of the write-up.
-  return (text.replace(/\[[A-Z]+\]/g, ' ').toLowerCase().match(/[a-z][a-z'-]+/g) ?? [])
+  return (text.replace(/\[[a-zA-Z]+\]/g, ' ').toLowerCase().match(/[a-z][a-z'-]+/g) ?? [])
     .filter((w) => w.length > 2 && !STOPWORDS.has(w))
     .map((word) => ({ word, stem: stem(word) }));
 }
