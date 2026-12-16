@@ -34,7 +34,37 @@ export const TITLE_RULES: TitleRule[] = [
 ];
 
 /** Lines that look like an event title but match no rule, shown as "unclassified". */
-export const UNKNOWN_TITLE_RE = /\b(?:assessment|Case Based Discussion|Procedural Skill|Assessment Tool|Feedback|Report)\s*$/i;
+export const UNKNOWN_TITLE_RE = /\b(?:assessment|Case Based Discussion|Procedural Skills?|Assessment Tool)\s*$|^(?:\S+\s+){0,4}(?:Feedback|Report)\s*$/i;
+
+/** Form headings and questions, which are never event titles. */
+export const NOT_A_TITLE_RE = /^(?:areas?|please|overall|what|how|did|does|do|are|is|was|were|any|global|summary|comments?|agreed|section|trainee|assessor)\b/i;
+
+/** Kaizen's own form titles, e.g. "2023 Progress+ Mini-CEX - Mini Clinical Evaluation Exercise".
+ * The form name after "Progress+" says the type. */
+export const PROGRESS_TITLE_RE = /^\d{4}\s+(?:RCPCH\s+)?Progress\+\s+(?!Core\b|Curriculum\b|Specialty\b|.*\bDomain\b|.*\bLearning outcomes\b)(.+)$/i;
+
+/** Names each form type, in title lines and file names. Order matters: the more specific first. */
+export const FORM_NAME_RULES: { re: RegExp; type: EventType }[] = [
+  { re: /safeguarding/i, type: 'SAFEGUARDING_CBD' },
+  { re: /\bleader\b/i, type: 'LEADER' },
+  { re: /mini[- ]?cex|mini clinical evaluation/i, type: 'MINI_CEX' },
+  { re: /\bdops\b|directly observed procedural/i, type: 'DOPS' },
+  { re: /\bhat\b|handover assessment/i, type: 'HAT' },
+  { re: /\bdoc\b|discussion of correspondence/i, type: 'DOC' },
+  { re: /\bacat\b|acute care assessment/i, type: 'ACAT' },
+  { re: /\becat\b|epilepsy clinical assessment/i, type: 'ECAT' },
+  { re: /\bmsf\b|multi[- ]?source feedback/i, type: 'MSF' },
+  { re: /tier ?2/i, type: 'TIER2_REPORT' },
+  { re: /\bestr\b|educational supervisor/i, type: 'ESTR' },
+  { re: /\bstart\b|readiness for tenure/i, type: 'START' },
+  { re: /\bcbd\b|case[- ]based discussion/i, type: 'CBD' },
+];
+
+/** The type a form name or file name points to, if any. */
+export function typeFromFormName(name: string): EventType | undefined {
+  const text = name.replace(/[_]+/g, ' ');
+  return FORM_NAME_RULES.find((r) => r.re.test(text))?.type;
+}
 
 export type FieldKind =
   | 'eventDate'

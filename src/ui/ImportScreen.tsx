@@ -41,8 +41,9 @@ interface Item {
   include: boolean;
   type?: EventType;
   date?: string;
-  /** 'saved': already in the portfolio. 'batch': the same entry is in an earlier file of this import. */
-  duplicate?: 'saved' | 'batch';
+  /** 'saved': already in the portfolio. 'batch': the same entry is in an earlier file of this
+   * import. 'seen': from a file imported before, but left out then (no type or date). */
+  duplicate?: 'saved' | 'batch' | 'seen';
   texts: TextState[];
   /** "Leave out the text": keep the entry without any free text. */
   dropTexts: boolean;
@@ -82,11 +83,13 @@ function buildItems(
   inBatch: Set<string>,
   knownNames: string[],
   allowList: string[],
+  importedBefore: boolean,
 ): Item[] {
   return result.events.map((parsed) => {
-    const k = importKey(parsed);
-    const dup = existing.has(k) ? 'saved' : inBatch.has(k) ? 'batch' : undefined;
-    inBatch.add(k);
+    // Only an entry whose type and date are known can be matched with another.
+    const k = parsed.type && parsed.date ? importKey(parsed) : undefined;
+    const dup = k && existing.has(k) ? 'saved' : k && inBatch.has(k) ? 'batch' : !k && importedBefore ? 'seen' : undefined;
+    if (k) inBatch.add(k);
     const strict = strictFor(parsed.type);
     return {
       parsed,
@@ -147,6 +150,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Batch | null>(null);
   const [items, setItems] = useState<Item[]>([]);
+  const [showDuplicates, setShowDuplicates] = useState(false);
   useEffect(() => onDirtyChange?.(result !== null), [result, onDirtyChange]);
 
   const existingKeys = useMemo(
@@ -162,7 +166,8 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
     setBusy(true);
     const notes: string[] = [];
     const batch: Batch = result ?? { namesForGuard: [], hashes: [], files: [] };
-    const reads: { name: string; fileNo: number; parsed: ParseResult }[] = [];
+    const reads: { name: string; fileNo: number; parsed: ParseResult; before: boolean }[] = [];
+    let importedBefore = 0;
     const prior = new Map((settings?.importedFiles ?? []).map((f) => [f.hash, f]));
     try {
       for (const [n, file] of files.entries()) {
@@ -175,16 +180,16 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             continue;
           }
           const pages = await readPdfLines(data);
-          const parsed = parseKaizen(pages);
+          const parsed = parseKaizen(pages, { fileName: file.name });
           if (parsed.looksScanned) {
             notes.push(`${file.name}: no text found. It looks like a scanned image, which the app cannot read. Download it from Kaizen again as a text PDF.`);
             continue;
           }
           const before = prior.get(hash);
-          if (before) notes.push(`You imported ${file.name} before, on ${formatDate(before.importedAt.slice(0, 10))}. Entries already saved are unticked.`);
+          if (before) importedBefore++;
           batch.hashes.push(hash);
           batch.files.push(file.name);
-          reads.push({ name: file.name, fileNo: batch.hashes.length, parsed });
+          reads.push({ name: file.name, fileNo: batch.hashes.length, parsed, before: !!before });
         } catch (e) {
           notes.push(`Could not read ${file.name}: ${(e as Error).message}`);
         }
@@ -203,7 +208,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       const inBatch = new Set(items.map((x) => importKey({ ...x.parsed, type: x.type, date: x.date })));
       const allow = settings?.guardAllowList ?? [];
       const added: Item[] = [];
-      for (const r of reads) added.push(...buildItems(r.parsed, r.name, r.fileNo, existingKeys, inBatch, batch.namesForGuard, allow));
+      for (const r of reads) added.push(...buildItems(r.parsed, r.name, r.fileNo, existingKeys, inBatch, batch.namesForGuard, allow, r.before));
       setResult({ ...batch });
       // Names from the new files are also looked for in entries already on screen. Decisions
       // already made on an alert are kept.
@@ -220,13 +225,16 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
         }),
       });
       setItems((xs) => [...xs.map(recheck), ...added]);
-      const total = added.length;
-      const dupes = added.filter((x) => x.duplicate).length;
+      const fresh = added.filter((x) => !x.duplicate).length;
+      const dupes = added.length - fresh;
       setStatus(
         [
-          `Found ${total} ${total === 1 ? 'entry' : 'entries'} in ${reads.length} ${reads.length === 1 ? 'file' : 'files'}.`,
-          dupes ? `${dupes} ${dupes === 1 ? 'is' : 'are'} already imported or repeated, and unticked.` : '',
-          'Check them below before importing.',
+          fresh
+            ? `Found ${fresh} new ${fresh === 1 ? 'entry' : 'entries'} in ${reads.length} ${reads.length === 1 ? 'file' : 'files'}.`
+            : `No new entries in ${reads.length === 1 ? 'this file' : `these ${reads.length} files`}.`,
+          dupes ? `${dupes} ${dupes === 1 ? 'entry' : 'entries'} already imported, repeated or left out before ${dupes === 1 ? 'is' : 'are'} hidden.` : '',
+          importedBefore ? `${importedBefore} of the files ${importedBefore === 1 ? 'was' : 'were'} imported before.` : '',
+          fresh ? 'Check them below before importing.' : '',
           ...notes,
         ]
           .filter(Boolean)
@@ -280,6 +288,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
   function cancel() {
     // Drops the parsed PDF, including the in-memory name list.
     setResult(null);
+    setShowDuplicates(false);
     setItems([]);
     setStatus('Import cancelled. Nothing was saved.');
   }
@@ -332,6 +341,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       ].slice(-200),
     });
     setResult(null);
+    setShowDuplicates(false);
     setItems([]);
     setStatus(`Imported ${out.length} entries. The ${(result?.files.length ?? 1) > 1 ? 'PDFs' : 'PDF'} and every name in ${(result?.files.length ?? 1) > 1 ? 'them' : 'it'} have been discarded.`);
   }
@@ -344,8 +354,11 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
 
   const included = items.filter((x) => x.include);
   const notReady = included.filter((x) => !itemReady(x)).length;
+  const hidden = items.filter((x) => x.duplicate).length;
   const order = items
     .map((x, i) => ({ x, i }))
+    // Entries already in the portfolio, or repeated from an earlier file, are hidden unless asked for.
+    .filter(({ x }) => showDuplicates || !x.duplicate)
     .sort((a, b) => Number(!!a.x.parsed.type) - Number(!!b.x.parsed.type) || a.i - b.i);
 
   return (
@@ -420,6 +433,11 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
               }}
             />
           </label>
+          {hidden > 0 && (
+            <button className="link small" onClick={() => setShowDuplicates(!showDuplicates)}>
+              {showDuplicates ? 'Hide entries already seen' : `Show ${hidden} ${hidden === 1 ? 'entry' : 'entries'} already seen`}
+            </button>
+          )}
           {order.map(({ x: item, i }) => (
             <ReviewItem key={item.key} item={item} showFile={(result?.files.length ?? 0) > 1} onChange={(p) => update(i, p)} onDecide={(t, f, d) => decide(i, t, f, d)} onEdit={(t, a) => editText(i, t, a)} />
           ))}
@@ -479,6 +497,7 @@ function ReviewItem({
         </span>
         {item.duplicate === 'saved' && <span className="small">Already imported</span>}
         {item.duplicate === 'batch' && <span className="small">Also in an earlier file</span>}
+        {item.duplicate === 'seen' && <span className="small">Left out last time this file was imported</span>}
         {strict && <span className="badge s-missing">Strict check</span>}
       </div>
       {!p.type && <p className="small muted">Title in the PDF: “{p.title.slice(0, 80)}”</p>}
