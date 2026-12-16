@@ -435,7 +435,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
           </label>
           {hidden > 0 && (
             <button className="link small" onClick={() => setShowDuplicates(!showDuplicates)}>
-              {showDuplicates ? `Hide the ${hidden} hidden ${hidden === 1 ? 'entry' : 'entries'}` : `Show the ${hidden} hidden ${hidden === 1 ? 'entry' : 'entries'}`}
+              {showDuplicates ? 'Hide entries already seen' : `Show ${hidden} ${hidden === 1 ? 'entry' : 'entries'} already seen`}
             </button>
           )}
           {order.map(({ x: item, i }) => (
