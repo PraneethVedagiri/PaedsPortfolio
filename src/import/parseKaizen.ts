@@ -18,6 +18,9 @@ import {
   TITLE_RULES,
   UNKNOWN_TITLE_RE,
   type FieldRule,
+  NOT_A_TITLE_RE,
+  PROGRESS_TITLE_RE,
+  typeFromFormName,
 } from './kaizenRules';
 
 export interface ParsedText {
@@ -75,6 +78,12 @@ export function parseKaizenDate(text: string): IsoDate | undefined {
 
 function matchTitle(line: string): { type?: EventType; unseen?: boolean } | null {
   for (const rule of TITLE_RULES) if (rule.re.test(line)) return { type: rule.type, unseen: rule.unseen };
+  // Kaizen's single-form exports start with "<year> Progress+ <form name>".
+  const m = PROGRESS_TITLE_RE.exec(line);
+  if (m) {
+    const type = typeFromFormName(m[1]);
+    if (type) return { type };
+  }
   return null;
 }
 
@@ -121,6 +130,8 @@ interface Block {
   title: string;
   type?: EventType;
   unseen?: boolean;
+  /** The type came from the file name, not from a title line. */
+  fromFileName?: boolean;
   page: number;
   lines: string[];
 }
@@ -130,7 +141,13 @@ export function importKey(ev: Pick<ParsedEvent, 'type' | 'date' | 'capabilityCod
   return [ev.type ?? '?', ev.date ?? '?', [...ev.capabilityCodes].sort().join(','), ev.dops?.procedure ?? ''].join('|');
 }
 
-export function parseKaizen(pages: string[][]): ParseResult {
+export interface ParseOptions {
+  /** The PDF's file name. Kaizen names single-form exports after the form, e.g.
+   * "2023_Progress+_Mini-CEX_-_Mini_Clinical_Evaluation_Exercise_2026_12_16.pdf". */
+  fileName?: string;
+}
+
+export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseResult {
   const allText = pages.flat();
   const result: ParseResult = { events: [], namesForGuard: [], looksScanned: allText.join('').trim().length === 0 };
 
@@ -141,7 +158,12 @@ export function parseKaizen(pages: string[][]): ParseResult {
     for (const line of unwrapLabels(rawLines)) {
       const title = matchTitle(line);
       const unknownTitle =
-        !title && line.length < 90 && UNKNOWN_TITLE_RE.test(line) && !matchField(line) && !REPORT_HEADER_RE.test(line);
+        !title &&
+        line.length < 90 &&
+        UNKNOWN_TITLE_RE.test(line) &&
+        !NOT_A_TITLE_RE.test(line) &&
+        !matchField(line) &&
+        !REPORT_HEADER_RE.test(line);
       if (title || unknownTitle) {
         current = { title: line, type: title?.type, unseen: title?.unseen, page: p + 1, lines: [] };
         blocks.push(current);
@@ -159,6 +181,18 @@ export function parseKaizen(pages: string[][]): ParseResult {
     }
   });
 
+  // A single-form export with no title line that a rule knows: the file name says the form.
+  const fileType = opts.fileName ? typeFromFormName(opts.fileName.replace(/\.pdf$/i, '')) : undefined;
+  if (fileType) {
+    if (blocks.length === 0 && allText.some((l) => l.trim())) {
+      blocks.push({ title: opts.fileName!, page: 1, lines: pages.flatMap((p) => unwrapLabels(p)) });
+    }
+    if (blocks.length === 1 && !blocks[0].type) {
+      blocks[0].type = fileType;
+      blocks[0].fromFileName = true;
+    }
+  }
+
   // 2. Read each block's fields.
   blocks.forEach((block, index) => {
     const ev: ParsedEvent = {
@@ -173,6 +207,7 @@ export function parseKaizen(pages: string[][]): ParseResult {
       warnings: [],
     };
     if (!block.type) ev.warnings.push('Type not recognised: choose it by hand or leave it out.');
+    if (block.fromFileName) ev.warnings.push('Type taken from the file name: check it.');
     if (block.unseen) ev.warnings.push('This entry type has not been seen in a real Kaizen export yet: check it carefully.');
 
     // Collect each field's value: the rest of its line plus following lines up to the next field.

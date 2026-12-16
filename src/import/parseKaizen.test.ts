@@ -75,3 +75,56 @@ describe('PDF text lines', () => {
     expect(lines).toEqual(['Hello world', 'Second']);
   });
 });
+
+// Single-form exports, as Kaizen downloads one form at a time. Made-up content only.
+describe('single-form exports', () => {
+  const miniCex = [
+    '2023 Progress+ Mini-CEX - Mini Clinical Evaluation Exercise',
+    'Brief clinical summary of the case',
+    'Toddler with a febrile convulsion, seen in the assessment unit.',
+    'Key Capability 3: Recognises and manages a range of common childhood presentations (DO4 CLO4 KC3)',
+    'Section filled in by: Ottoline Fenwhistle',
+    'FILLED IN ON: 2 DEC, 2026',
+    'Areas to consider for discussion and feedback',
+    'Clear explanation to the parents.',
+    "Assessor's position: Consultant",
+  ];
+
+  it('reads a Mini-CEX as one entry, and does not split it at "Areas to consider ... feedback"', () => {
+    const r = parseKaizen([miniCex.slice(0, 6), miniCex.slice(6)]);
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].type).toBe('MINI_CEX');
+    expect(r.events[0].date).toBe('2026-12-02');
+    expect(r.events[0].capabilityCodes).toEqual(['DO4 CLO4 KC3']);
+  });
+
+  it('reads the type from "<year> Progress+ <form>" titles', () => {
+    const titles: [string, string][] = [
+      ['2023 Progress+ CBD - Case Based Discussion', 'CBD'],
+      ['2023 Progress+ CbD', 'CBD'],
+      ['2023 Progress+ LEADER Case Based Discussion', 'LEADER'],
+      ['2023 Progress+ Safeguarding CbD', 'SAFEGUARDING_CBD'],
+      ['2023 Progress+ HAT - Handover Assessment Tool', 'HAT'],
+      ['2023 Progress+ DOC - Discussion of Correspondence', 'DOC'],
+    ];
+    for (const [title, type] of titles) {
+      const r = parseKaizen([[title, 'FILLED IN ON: 2 DEC, 2026']]);
+      expect(r.events.map((e) => e.type), title).toEqual([type]);
+    }
+  });
+
+  it('takes the type from the file name when the title is not recognised', () => {
+    const r = parseKaizen([['Unfamiliar heading', 'FILLED IN ON: 2 DEC, 2026', 'Some text.']], {
+      fileName: '2023_Progress+_CBD_-_Case_Based_Discussion_2026_12_16 (1).pdf',
+    });
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].type).toBe('CBD');
+    expect(r.events[0].warnings.join(' ')).toMatch(/file name/);
+  });
+
+  it('does not treat curriculum lines as form titles', () => {
+    const r = parseKaizen([['2023 RCPCH Progress+ Curriculum Core Level Learning outcomes', '2023 Progress+ Core Level Domain 04 Key Capabilities']]);
+    expect(r.events).toHaveLength(0);
+  });
+});
+

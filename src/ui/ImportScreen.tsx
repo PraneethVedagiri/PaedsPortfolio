@@ -84,9 +84,10 @@ function buildItems(
   allowList: string[],
 ): Item[] {
   return result.events.map((parsed) => {
-    const k = importKey(parsed);
-    const dup = existing.has(k) ? 'saved' : inBatch.has(k) ? 'batch' : undefined;
-    inBatch.add(k);
+    // Only an entry whose type and date are known can be matched with another.
+    const k = parsed.type && parsed.date ? importKey(parsed) : undefined;
+    const dup = k && existing.has(k) ? 'saved' : k && inBatch.has(k) ? 'batch' : undefined;
+    if (k) inBatch.add(k);
     const strict = strictFor(parsed.type);
     return {
       parsed,
@@ -175,7 +176,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             continue;
           }
           const pages = await readPdfLines(data);
-          const parsed = parseKaizen(pages);
+          const parsed = parseKaizen(pages, { fileName: file.name });
           if (parsed.looksScanned) {
             notes.push(`${file.name}: no text found. It looks like a scanned image, which the app cannot read. Download it from Kaizen again as a text PDF.`);
             continue;
