@@ -74,7 +74,13 @@ function isNamedSite(phrase: string): boolean {
 
 const PATTERNS: PatternRule[] = [
   { re: /\b\d{3}[ -]?\d{3}[ -]?\d{4}\b/g, kind: 'ID', reason: 'NHS number', test: (m) => isValidNhsNumber(m[0]) },
-  { re: /\b(?:DOB|D\.O\.B\.?|date of birth|born)\b[:\s]*[^\s,.;]+(?:[ /.-][^\s,.;]+){0,2}/gi, kind: 'DATE', reason: 'date of birth' },
+  { re: /\b(?:DOB|D\.O\.B\.?|date of birth)\b[:\s]*[^\s,.;]+(?:[ /.-][^\s,.;]+){0,2}/gi, kind: 'DATE', reason: 'date of birth' },
+  // "born" only counts when a date follows: "born on 3 May", "born 03/05", not "born in good condition".
+  {
+    re: new RegExp(`\\bborn\\s+(?:on\\s+)?(?:\\d{1,2}(?:st|nd|rd|th)?[ /.-]?(?:\\d{1,2}|${MONTHS})\\.?(?:[ /.-]\\d{2,4})?|(?:${MONTHS})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?)`, 'gi'),
+    kind: 'DATE',
+    reason: 'date of birth',
+  },
   { re: /\b\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})\b/g, kind: 'DATE', reason: 'full date' },
   { re: new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})\\.?,?\\s+\\d{4}\\b`, 'gi'), kind: 'DATE', reason: 'full date' },
   { re: new RegExp(`\\b(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}\\b`, 'gi'), kind: 'DATE', reason: 'full date' },

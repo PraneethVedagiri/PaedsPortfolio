@@ -46,6 +46,7 @@ const PATHS = {
   ),
   book: <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />,
   arrowRight: <path d="M5 12h14M13 6l6 6-6 6" />,
+  chevron: <path d="M9 6l6 6-6 6" />,
   arrowLeft: <path d="M19 12H5M11 6l-6 6 6 6" />,
   logo: <path d="M5 16l4-4 3 3 7-7" />,
 } as const;

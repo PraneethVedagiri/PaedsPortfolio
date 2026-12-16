@@ -34,7 +34,7 @@ export const TITLE_RULES: TitleRule[] = [
 ];
 
 /** Lines that look like an event title but match no rule, shown as "unclassified". */
-export const UNKNOWN_TITLE_RE = /\b(?:assessment|Case Based Discussion|Procedural Skills?|Assessment Tool)\s*$|^(?:\S+\s+){0,4}(?:Feedback|Report)\s*$/i;
+export const UNKNOWN_TITLE_RE = /\b(?:assessment|Case Based Discussion|Procedural Skills?|Assessment Tool)\s*$|^(?:\S+\s+){1,4}(?:Feedback|Report)\s*$/i;
 
 /** Form headings and questions, which are never event titles. */
 export const NOT_A_TITLE_RE = /^(?:areas?|please|overall|what|how|did|does|do|are|is|was|were|any|global|summary|comments?|agreed|section|trainee|assessor)\b/i;
@@ -139,6 +139,7 @@ export const FIELD_RULES: FieldRule[] = [
   // Free text: kept on this device only, after the guard.
   { re: /^Brief clinical summary of the case:?/i, kind: 'freeText', label: 'Case summary' },
   { re: /^Brief summary of the case:?/i, kind: 'freeText', label: 'Case summary' },
+  { re: /^Areas to consider for discussion and feedback:?/i, kind: 'freeText', label: 'Areas to consider' },
   {
     re: /^Please insert a brief summary of the case and the reasons why safeguarding concerns were raised\.?/i,
     full: 'Please insert a brief summary of the case and the reasons why safeguarding concerns were raised.',

@@ -2,7 +2,8 @@
 // PDF.js, as the browser does, and checks the parser finds what a person counted by hand.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_NAMES } from '../test/kaizenSample';
+import { SAMPLE_MINI_CEX_FILE, SAMPLE_NAMES } from '../test/kaizenSample';
+import { detect } from '../privacy/guard';
 import { parseKaizen } from './parseKaizen';
 import { itemsToLines, type TextItem } from './pdfText';
 
@@ -33,5 +34,14 @@ describe('made-up sample PDF', () => {
     expect(r.events[2].significantConcerns).toBe(true);
     expect(r.events[2].texts.map((t) => t.label)).toContain('Case summary and safeguarding concerns');
     expect(JSON.stringify(r.events)).not.toContain(SAMPLE_NAMES.assessor);
+  });
+
+  it('reads a single-form Mini-CEX as one entry, with the feedback kept as text', async () => {
+    const r = parseKaizen(await readLines(`test-fixtures/${SAMPLE_MINI_CEX_FILE}`), { fileName: SAMPLE_MINI_CEX_FILE });
+    expect(r.events.map((e) => [e.type, e.date])).toEqual([['MINI_CEX', '2026-02-04']]);
+    expect(r.events[0].texts.map((t) => t.label)).toEqual(['Case summary', 'Areas to consider']);
+    // "born in good condition" is not a date of birth.
+    const reasons = detect(r.events[0].texts[0].raw, { knownNames: r.namesForGuard }).map((f) => f.reason);
+    expect(reasons).not.toContain('date of birth');
   });
 });

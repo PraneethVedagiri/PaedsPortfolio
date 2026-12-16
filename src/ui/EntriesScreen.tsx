@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DateInput } from './DateInput';
 import { ErrorSummary, type Problem } from './ErrorSummary';
 import { extractCodes } from '../domain/capabilities';
 import { formatDate, isValidIsoDate, todayIso } from '../domain/dates';
@@ -298,11 +299,11 @@ function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel, o
           </label>
           <label>
             Date passed
-            <input type="date" id="entry-date" value={r.datePassed} onChange={(e) => setR({ ...r, datePassed: e.target.value })} required />
+            <DateInput id="entry-date" value={r.datePassed} onChange={(e) => setR({ ...r, datePassed: e.target.value })} required />
           </label>
           <label>
             Expiry date (from your certificate; blank if none)
-            <input type="date" id="entry-expiry" value={r.expiryDate ?? ''} onChange={(e) => setR({ ...r, expiryDate: e.target.value || undefined })} />
+            <DateInput id="entry-expiry" value={r.expiryDate ?? ''} onChange={(e) => setR({ ...r, expiryDate: e.target.value || undefined })} />
           </label>
         </div>
       )}
@@ -325,7 +326,7 @@ function EntryForm({ initial, rulebook, learning, allowList, onSave, onCancel, o
           </label>
           <label>
             Date
-            <input type="date" value={r.date ?? ''} onChange={(e) => setR({ ...r, date: e.target.value || undefined })} />
+            <DateInput value={r.date ?? ''} onChange={(e) => setR({ ...r, date: e.target.value || undefined })} />
           </label>
         </div>
       )}
@@ -399,7 +400,7 @@ function EventFields({
         </label>
         <label>
           Date
-          <input type="date" id="entry-date" value={ev.date} onChange={(e) => set({ ...ev, date: e.target.value })} required />
+          <DateInput id="entry-date" value={ev.date} onChange={(e) => set({ ...ev, date: e.target.value })} required />
         </label>
         <label>
           Status

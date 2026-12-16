@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { DateInput } from './DateInput';
 import { formatDate, isValidIsoDate } from '../domain/dates';
 import {
   EVENT_TYPE_LABELS,
@@ -107,16 +108,6 @@ function buildItems(
       }),
     };
   });
-}
-
-/** Says what is still needed before an entry can be imported. */
-function pendingReason(item: Item): string {
-  if (!item.type) return 'choose a type.';
-  if (!isValidIsoDate(item.date)) return 'enter a date.';
-  if (item.texts.some((t) => (t as { draft?: string }).draft !== undefined)) return 'finish editing the text.';
-  if (!item.texts.every((t) => t.decisions.every((d) => d !== undefined)))
-    return 'choose Redact or Not identifying for each highlighted word, or leave out the text.';
-  return 'tick the safeguarding confirmation below the text.';
 }
 
 export function itemReady(item: Item): boolean {
@@ -230,11 +221,11 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       setStatus(
         [
           fresh
-            ? `Found ${fresh} new ${fresh === 1 ? 'entry' : 'entries'} in ${reads.length} ${reads.length === 1 ? 'file' : 'files'}.`
+            ? `Read ${reads.length} ${reads.length === 1 ? 'file' : 'files'}.`
             : `No new entries in ${reads.length === 1 ? 'this file' : `these ${reads.length} files`}.`,
           dupes ? `${dupes} ${dupes === 1 ? 'entry' : 'entries'} already imported, repeated or left out before ${dupes === 1 ? 'is' : 'are'} hidden.` : '',
           importedBefore ? `${importedBefore} of the files ${importedBefore === 1 ? 'was' : 'were'} imported before.` : '',
-          fresh ? 'Check them below before importing.' : '',
+
           ...notes,
         ]
           .filter(Boolean)
@@ -346,20 +337,82 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
     setStatus(`Imported ${out.length} entries. The ${(result?.files.length ?? 1) > 1 ? 'PDFs' : 'PDF'} and every name in ${(result?.files.length ?? 1) > 1 ? 'them' : 'it'} have been discarded.`);
   }
 
-  function goToNextPending() {
-    const el = document.querySelector<HTMLElement>('article.review.pending');
-    el?.scrollIntoView({ block: 'center' });
-    el?.focus();
+  // Rows open and closed by the trainee. Only the first entry needing a decision opens by itself.
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  // Which section each row sits in. Kept fixed while rows are being worked on, so a row does not
+  // jump away mid-decision; worked out again when a row is closed or on "Next to check".
+  const [frozen, setFrozen] = useState<Record<string, Group>>({});
+  const regroup = (xs: Item[] = items) => setFrozen(Object.fromEntries(xs.map((x) => [x.key, groupFor(x)])));
+  const groupOf = (x: Item): Group => frozen[x.key] ?? groupFor(x);
+
+  // New files: work out sections, and open the first entry needing a decision if none is open.
+  const keysSeen = items.map((x) => x.key).join(',');
+  useEffect(() => {
+    regroup();
+    setOpen((o) => {
+      if ([...o].some((k) => items.some((x) => x.key === k))) return o;
+      const first = sortRows(items.filter((x) => groupFor(x) === 'check'))[0];
+      return first ? new Set([first.key]) : new Set();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keysSeen]);
+
+  function toggle(key: string) {
+    setOpen((o) => {
+      const next = new Set(o);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+    regroup();
   }
 
-  const included = items.filter((x) => x.include);
-  const notReady = included.filter((x) => !itemReady(x)).length;
-  const hidden = items.filter((x) => x.duplicate).length;
-  const order = items
-    .map((x, i) => ({ x, i }))
-    // Entries already in the portfolio, or repeated from an earlier file, are hidden unless asked for.
-    .filter(({ x }) => showDuplicates || !x.duplicate)
-    .sort((a, b) => Number(!!a.x.parsed.type) - Number(!!b.x.parsed.type) || a.i - b.i);
+  /** Closes the given row and opens the next entry that needs a decision, then puts the focus on
+   * its first undecided control. */
+  function nextToCheck(fromKey?: string) {
+    const pending = sortRows(items.filter((x) => groupFor(x) === 'check' && x.key !== fromKey));
+    regroup();
+    const target = pending[0];
+    setOpen((o) => {
+      const next = new Set(o);
+      if (fromKey) next.delete(fromKey);
+      if (target) next.add(target.key);
+      return next;
+    });
+    if (!target) {
+      setTimeout(() => document.querySelector<HTMLElement>('.import-bar button.primary')?.focus(), 0);
+      return;
+    }
+    setTimeout(() => {
+      const panel = document.getElementById(`panel-${target.key}`);
+      const el =
+        panel?.querySelector<HTMLElement>('[data-undecided="true"], select[data-missing="true"], input[data-missing="true"]') ??
+        document.getElementById(`toggle-${target.key}`);
+      el?.scrollIntoView({ block: 'center' });
+      el?.focus();
+    }, 0);
+  }
+
+  const redactAll = (i: number) =>
+    setItems((xs) =>
+      xs.map((x, j) =>
+        j !== i ? x : { ...x, texts: x.texts.map((t) => ({ ...t, decisions: t.decisions.map((d) => d ?? 'redact') })) },
+      ),
+    );
+
+  const included = items.filter((x) => x.include && !x.duplicate);
+  const counts = { check: 0, ready: 0, off: 0, seen: 0 } as Record<Group, number>;
+  for (const x of items) counts[groupFor(x)]++;
+  const notReady = counts.check;
+  const indexed = items.map((x, i) => ({ x, i }));
+  const sections: { group: Group; title: string }[] = [
+    { group: 'check', title: 'Needs checking' },
+    { group: 'ready', title: 'Ready to import' },
+    { group: 'off', title: 'Not importing' },
+    ...(showDuplicates ? [{ group: 'seen' as Group, title: 'Already seen' }] : []),
+  ];
+  const showFile = (result?.files.length ?? 0) > 1;
+  const [importNote, setImportNote] = useState('');
 
   return (
     <section className="panel">
@@ -378,8 +431,8 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       {!result && (
         <>
           <p className="muted">
-            In Kaizen, open <strong>Reports</strong>, choose <strong>All ePortfolio Report</strong>, then{' '}
-            <strong>Generate</strong> and download the PDF.
+            In Kaizen, download each form as a PDF, or open <strong>Reports</strong>, choose{' '}
+            <strong>All ePortfolio Report</strong>, then <strong>Generate</strong>.
           </p>
           <label
             className="dropzone"
@@ -404,53 +457,104 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             <strong className="dz-title">Choose or drop your Kaizen PDFs</strong>
             <span className="small muted">You can choose several at once. A file added twice is only read once.</span>
             <span className="small muted">
-              <Icon name="shield" size={14} /> The file stays on this device. It is read here and never uploaded.
+              <Icon name="shield" size={14} /> The files stay on this device. They are read here and never uploaded.
             </span>
           </label>
         </>
       )}
-      <p role="status">{status}</p>
+      <p role="status" className={result ? 'small muted' : ''}>{status}</p>
 
       {result && (
         <>
-          <p className="note small">
+          <div className="row spread import-head">
+            <p className="import-counts" role="status" aria-live="polite">
+              <strong>{counts.check + counts.ready + counts.off} {counts.check + counts.ready + counts.off === 1 ? 'entry' : 'entries'} found</strong>
+              {' · '}
+              <span className="c-ready">{counts.ready} ready</span>
+              {counts.check > 0 && <> · <span className="c-check">{counts.check} need checking</span></>}
+              {counts.off > 0 && <> · {counts.off} not importing</>}
+            </p>
+            <label className="button small noprint">
+              <Icon name="upload" size={14} /> Add another PDF
+              <input
+                type="file"
+                multiple
+                accept="application/pdf,.pdf"
+                className="visually-hidden"
+                disabled={busy}
+                onChange={(e) => {
+                  void readFiles(pdfsOf(e.target.files));
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+          <details className="note small">
+            <summary>What happens to names and dates</summary>
             Names, GMC numbers and Location lines have been dropped. Free text is checked for names, places and patient
-            details before anything is kept. Draft or requested status is not shown in the PDF, so every entry is treated
-            as completed: untick any that are not.
+            details before anything is kept: redacted people become A, B, C and places X, Y, Z. Draft or requested status
+            is not shown in the PDF, so every entry is treated as completed: untick any that are not.
             {result.generatedOn && ` Report generated ${formatDate(result.generatedOn)}.`}
-          </p>
-          <label className="button small noprint">
-            <Icon name="upload" size={14} /> Add another PDF
-            <input
-              type="file"
-              multiple
-              accept="application/pdf,.pdf"
-              className="visually-hidden"
-              disabled={busy}
-              onChange={(e) => {
-                void readFiles(pdfsOf(e.target.files));
-                e.target.value = '';
-              }}
-            />
-          </label>
-          {hidden > 0 && (
+          </details>
+
+          {sections.map(({ group, title }) => {
+            const rows = sortRows(indexed.filter(({ x }) => groupOf(x) === group).map(({ x }) => x)).map((x) => ({
+              x,
+              i: items.indexOf(x),
+            }));
+            if (!rows.length) return null;
+            return (
+              <div key={group} className={`review-group g-${group}`}>
+                <h3 className="group-title">
+                  {title} <span className="muted">({rows.length})</span>
+                </h3>
+                <ul className="review-list">
+                  {rows.map(({ x: item, i }) => (
+                    <ReviewRow
+                      key={item.key}
+                      item={item}
+                      open={open.has(item.key)}
+                      showFile={showFile}
+                      onToggle={() => toggle(item.key)}
+                      onChange={(p) => update(i, p)}
+                      onDecide={(t, f, d) => decide(i, t, f, d)}
+                      onEdit={(t, a) => editText(i, t, a)}
+                      onRedactAll={() => redactAll(i)}
+                      onNext={() => nextToCheck(item.key)}
+                    />
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          {counts.seen > 0 && (
             <button className="link small" onClick={() => setShowDuplicates(!showDuplicates)}>
-              {showDuplicates ? 'Hide entries already seen' : `Show ${hidden} ${hidden === 1 ? 'entry' : 'entries'} already seen`}
+              {showDuplicates ? 'Hide entries already seen' : `Show ${counts.seen} ${counts.seen === 1 ? 'entry' : 'entries'} already seen`}
             </button>
           )}
-          {order.map(({ x: item, i }) => (
-            <ReviewItem key={item.key} item={item} showFile={(result?.files.length ?? 0) > 1} onChange={(p) => update(i, p)} onDecide={(t, f, d) => decide(i, t, f, d)} onEdit={(t, a) => editText(i, t, a)} />
-          ))}
-          <div className="row sticky-actions">
-            <button className="primary" disabled={notReady > 0 || included.length === 0} onClick={doImport}>
+
+          <div className="row sticky-actions import-bar">
+            <button
+              className="primary"
+              aria-disabled={notReady > 0 || included.length === 0}
+              onClick={() => {
+                if (included.length === 0) setImportNote('Tick at least one entry to import.');
+                else if (notReady > 0) setImportNote(`Check ${notReady} ${notReady === 1 ? 'entry' : 'entries'} before importing.`);
+                else {
+                  setImportNote('');
+                  void doImport();
+                }
+              }}
+            >
               Import {included.length} {included.length === 1 ? 'entry' : 'entries'}
             </button>
             <button onClick={cancel}>Cancel</button>
             {notReady > 0 && (
-              <button className="link" onClick={goToNextPending}>
-                {notReady} still {notReady === 1 ? 'needs' : 'need'} checking: go to next
+              <button className="link" onClick={() => nextToCheck()}>
+                {notReady} {notReady === 1 ? 'needs' : 'need'} checking: go to next ›
               </button>
             )}
+            {importNote && <span className="small warn" role="alert">{importNote}</span>}
           </div>
         </>
       )}
@@ -458,128 +562,243 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
   );
 }
 
-function ReviewItem({
+type Group = 'check' | 'ready' | 'off' | 'seen';
+
+function groupFor(x: Item): Group {
+  if (x.duplicate) return 'seen';
+  if (!x.include) return 'off';
+  return itemReady(x) ? 'ready' : 'check';
+}
+
+/** Oldest first; entries with no date at the top, as they need one. */
+function sortRows(xs: Item[]): Item[] {
+  return [...xs].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.key.localeCompare(b.key, undefined, { numeric: true }));
+}
+
+const undecidedCount = (item: Item) =>
+  item.dropTexts ? 0 : item.texts.reduce((n, t) => n + t.decisions.filter((d) => d === undefined).length, 0);
+
+/** The status chip on a row: what the entry still needs, or why it is not being imported. */
+function statusChip(item: Item): { text: string; cls: string } {
+  if (item.duplicate === 'saved') return { text: 'Already imported', cls: 'muted' };
+  if (item.duplicate === 'batch') return { text: 'In an earlier file', cls: 'muted' };
+  if (item.duplicate === 'seen') return { text: 'Left out last time', cls: 'muted' };
+  if (!item.include) return { text: 'Not importing', cls: 'muted' };
+  if (!item.type) return { text: 'Choose type', cls: 'check' };
+  if (!isValidIsoDate(item.date)) return { text: 'Add date', cls: 'check' };
+  if (!item.dropTexts && item.texts.some((t) => t.draft !== undefined)) return { text: 'Finish editing', cls: 'check' };
+  const n = undecidedCount(item);
+  if (n) return { text: `${n} ${n === 1 ? 'word' : 'words'} to check`, cls: 'check' };
+  if (!item.dropTexts && item.texts.length && strictFor(item.type) && !item.checked) return { text: 'Confirm safeguarding', cls: 'check' };
+  return { text: 'Ready', cls: 'ready' };
+}
+
+function ReviewRow({
   item,
+  open,
+  showFile,
+  onToggle,
   onChange,
   onDecide,
   onEdit,
-  showFile,
+  onRedactAll,
+  onNext,
 }: {
   item: Item;
+  open: boolean;
   showFile: boolean;
+  onToggle(): void;
   onChange(p: Partial<Item>): void;
   onDecide(text: number, finding: number, d: Decision): void;
   onEdit(text: number, action: 'start' | 'cancel' | 'done' | { draft: string }): void;
+  onRedactAll(): void;
+  onNext(): void;
 }) {
   const p = item.parsed;
   const strict = strictFor(item.type);
   const alerts = item.texts.reduce((a, t) => a + t.findings.length, 0);
-  const ready = itemReady(item);
+  const left = undecidedCount(item);
+  const chip = statusChip(item);
+  const typeLabel = item.type ? EVENT_TYPE_LABELS[item.type] : 'Type not recognised';
+  const dateLabel = isValidIsoDate(item.date) ? formatDate(item.date) : 'No date';
+  const codes = p.capabilityCodes.length;
   // Same letters as the import will use, so the preview matches what is kept.
   const ph = new Placeholders();
+  const textsShown = !item.dropTexts && (alerts > 0 || strict || item.showTexts);
   return (
-    <article className={`review ${item.include ? '' : 'excluded'} ${ready ? '' : 'pending'}`} tabIndex={-1}>
-      {!ready && <p className="small warn"><strong>Needs checking:</strong> {pendingReason(item)}</p>}
-      <div className="row">
-        <label className="check">
-          <input type="checkbox" checked={item.include} onChange={(e) => onChange({ include: e.target.checked })} />
-          Import
-        </label>
-        <select aria-label="Type" value={item.type ?? ''} onChange={(e) => onChange({ type: (e.target.value || undefined) as EventType | undefined })}>
-          <option value="">Choose type…</option>
-          {EVENT_TYPES.map((t) => (
-            <option key={t} value={t}>{EVENT_TYPE_LABELS[t]}</option>
-          ))}
-        </select>
-        <input type="date" aria-label="Date" value={item.date ?? ''} onChange={(e) => onChange({ date: e.target.value || undefined })} />
-        <span className="small muted">
-          {showFile ? `${item.fileName}, page ${p.page}` : `Page ${p.page}`}
-        </span>
-        {item.duplicate === 'saved' && <span className="small">Already imported</span>}
-        {item.duplicate === 'batch' && <span className="small">Also in an earlier file</span>}
-        {item.duplicate === 'seen' && <span className="small">Left out last time this file was imported</span>}
-        {strict && <span className="badge s-missing">Strict check</span>}
+    <li className={`review-row ${open ? 'open' : ''} ${chip.cls === 'check' ? 'pending' : ''} ${item.include ? '' : 'excluded'}`}>
+      <div className="row-head">
+        <input
+          type="checkbox"
+          className="row-tick"
+          checked={item.include}
+          aria-label={`Import ${typeLabel}, ${dateLabel}`}
+          onChange={(e) => onChange({ include: e.target.checked })}
+        />
+        <h4 className="row-title">
+          <button
+            id={`toggle-${item.key}`}
+            className="row-toggle"
+            aria-expanded={open}
+            aria-controls={`panel-${item.key}`}
+            onClick={onToggle}
+          >
+            <span className="row-main">
+              <span className="row-date">{dateLabel}</span>
+              <span className={item.type ? 'row-type' : 'row-type warn'}>{typeLabel}</span>
+              <span className="row-codes muted">
+                {codes ? `${codes} ${codes === 1 ? 'capability' : 'capabilities'}` : 'no codes'}
+              </span>
+            </span>
+            <span className={`status-chip sc-${chip.cls}`}>{chip.text}</span>
+            <Icon name="chevron" size={16} className="chev" />
+          </button>
+        </h4>
       </div>
-      {!p.type && <p className="small muted">Title in the PDF: “{p.title.slice(0, 80)}”</p>}
-      <p className="small">
-        {p.capabilityCodes.length ? p.capabilityCodes.join(', ') : 'No capability codes found.'}
-        {p.dops?.procedure && ` · ${PROCEDURE_LABELS[p.dops.procedure]}`}
-        {p.dops && ` · ${p.dops.competentUnsupervised ? 'Competent to perform unsupervised' : 'Not rated competent unsupervised'}`}
-        {p.significantConcerns && ' · Concerns raised'}
-      </p>
-      {p.warnings.map((w) => (
-        <p key={w} className="small warn">{w}</p>
-      ))}
 
-      {item.include && item.texts.length > 0 && (
-        <div className="texts">
-          <div className="row">
-            <strong className="small">
-              Free text: {alerts === 0 ? 'no alerts' : `${alerts} ${alerts === 1 ? 'alert' : 'alerts'}`}
-            </strong>
-            <label className="check small">
-              <input type="checkbox" checked={item.dropTexts} onChange={(e) => onChange({ dropTexts: e.target.checked })} />
-              Leave out the text (keep the entry without it)
+      {open && (
+        <div className="row-panel" id={`panel-${item.key}`}>
+          <div className="row details">
+            <label className="field">
+              <span className="small muted">Type</span>
+              <select
+                value={item.type ?? ''}
+                data-missing={!item.type || undefined}
+                onChange={(e) => onChange({ type: (e.target.value || undefined) as EventType | undefined })}
+              >
+                <option value="">Choose type…</option>
+                {EVENT_TYPES.map((t) => (
+                  <option key={t} value={t}>{EVENT_TYPE_LABELS[t]}</option>
+                ))}
+              </select>
             </label>
-            {!item.dropTexts && alerts === 0 && !strict && (
-              <button className="chip" onClick={() => onChange({ showTexts: !item.showTexts })}>
-                {item.showTexts ? 'Hide text' : 'Show and edit text'}
-              </button>
-            )}
+            <label className="field">
+              <span className="small muted">Date</span>
+              <DateInput
+                value={item.date ?? ''}
+                data-missing={!isValidIsoDate(item.date) || undefined}
+                onChange={(e) => onChange({ date: e.target.value || undefined })}
+              />
+            </label>
+            {strict && <span className="badge s-missing">Strict check</span>}
           </div>
-          {!item.dropTexts && (alerts > 0 || strict || item.showTexts) &&
-            item.texts.map((t, ti) => (
-              <div key={ti} className="text-block">
-                <div className="row small muted">
-                  <span>{t.label}</span>
-                  {t.draft === undefined && (
-                    <button className="chip" onClick={() => onEdit(ti, 'start')}>
-                      Edit text
-                    </button>
-                  )}
-                </div>
-                {t.draft !== undefined ? (
-                  <>
-                    <textarea
-                      aria-label={`Edit ${t.label}`}
-                      value={t.draft}
-                      rows={Math.min(10, Math.max(3, Math.ceil(t.draft.length / 80)))}
-                      onChange={(e) => onEdit(ti, { draft: e.target.value })}
-                    />
-                    <div className="row small">
-                      <button className="primary" onClick={() => onEdit(ti, 'done')}>
-                        Done editing
-                      </button>
-                      <button onClick={() => onEdit(ti, 'cancel')}>Cancel edit</button>
-                      <span className="muted">The edited text is checked again when you finish.</span>
-                    </div>
-                  </>
-                ) : (
-                  <Highlighted {...t} ph={ph} />
+          {!p.type && <p className="small muted">Title in the PDF: “{p.title.slice(0, 80)}”</p>}
+          <p className="small">
+            {codes ? p.capabilityCodes.join(', ') : 'No capability codes found.'}
+            {p.dops?.procedure && ` · ${PROCEDURE_LABELS[p.dops.procedure]}`}
+            {p.dops && ` · ${p.dops.competentUnsupervised ? 'Competent to perform unsupervised' : 'Not rated competent unsupervised'}`}
+            {p.significantConcerns && ' · Concerns raised'}
+          </p>
+          {p.warnings.map((w) => (
+            <p key={w} className="small warn">{w}</p>
+          ))}
+
+          {item.include && item.texts.length > 0 && (
+            <div className="texts">
+              <div className="row">
+                <strong className="small">
+                  Free text: {alerts === 0 ? 'nothing flagged' : left ? `${left} ${left === 1 ? 'word' : 'words'} to check` : 'all checked'}
+                </strong>
+                {!item.dropTexts && left > 0 && (
+                  <button className="primary small" onClick={onRedactAll}>
+                    {left === 1 ? 'Redact it' : `Redact all ${left}`}
+                  </button>
                 )}
-                {t.draft === undefined && t.findings.map((f, fi) => (
-                  <div key={fi} className="row small finding">
-                    <span>
-                      “{f.text}”: {f.reason}
-                    </span>
-                    <button className={t.decisions[fi] === 'redact' ? 'chip on' : 'chip'} onClick={() => onDecide(ti, fi, 'redact')}>
-                      Redact
-                    </button>
-                    <button className={t.decisions[fi] === 'allow' ? 'chip on' : 'chip'} onClick={() => onDecide(ti, fi, 'allow')}>
-                      Not identifying
-                    </button>
+                <label className="check small">
+                  <input type="checkbox" checked={item.dropTexts} onChange={(e) => onChange({ dropTexts: e.target.checked })} />
+                  Leave out the text
+                </label>
+                {!item.dropTexts && alerts === 0 && !strict && (
+                  <button className="chip" onClick={() => onChange({ showTexts: !item.showTexts })}>
+                    {item.showTexts ? 'Hide text' : 'Show and edit text'}
+                  </button>
+                )}
+              </div>
+              {textsShown &&
+                item.texts.map((t, ti) => (
+                  <div key={ti} className="text-block">
+                    <div className="row small muted">
+                      <span>{t.label}</span>
+                      {t.draft === undefined && (
+                        <button className="chip" id={`edit-${item.key}-${ti}`} onClick={() => onEdit(ti, 'start')}>
+                          Edit text
+                        </button>
+                      )}
+                    </div>
+                    {t.draft !== undefined ? (
+                      <>
+                        <textarea
+                          aria-label={`Edit ${t.label}`}
+                          value={t.draft}
+                          rows={Math.min(10, Math.max(3, Math.ceil(t.draft.length / 80)))}
+                          onChange={(e) => onEdit(ti, { draft: e.target.value })}
+                        />
+                        <div className="row small">
+                          <button
+                            className="primary"
+                            onClick={() => {
+                              onEdit(ti, 'done');
+                              setTimeout(() => document.getElementById(`edit-${item.key}-${ti}`)?.focus(), 0);
+                            }}
+                          >
+                            Done editing
+                          </button>
+                          <button onClick={() => onEdit(ti, 'cancel')}>Cancel edit</button>
+                          <span className="muted">The edited text is checked again when you finish.</span>
+                        </div>
+                      </>
+                    ) : (
+                      <Highlighted {...t} ph={ph} />
+                    )}
+                    {t.draft === undefined &&
+                      t.findings.map((f, fi) => (
+                        <div key={fi} className="row small finding">
+                          <span>
+                            “{f.text}”: {f.reason}
+                          </span>
+                          <span className="segmented" role="group" aria-label={`“${f.text}”`}>
+                            <button
+                              className={t.decisions[fi] === 'redact' ? 'chip on' : 'chip'}
+                              aria-pressed={t.decisions[fi] === 'redact'}
+                              data-undecided={t.decisions[fi] === undefined || undefined}
+                              onClick={() => onDecide(ti, fi, 'redact')}
+                            >
+                              Redact
+                            </button>
+                            <button
+                              className={t.decisions[fi] === 'allow' ? 'chip on' : 'chip'}
+                              aria-pressed={t.decisions[fi] === 'allow'}
+                              onClick={() => onDecide(ti, fi, 'allow')}
+                            >
+                              Not identifying
+                            </button>
+                          </span>
+                        </div>
+                      ))}
                   </div>
                 ))}
-              </div>
-            ))}
-          {!item.dropTexts && strict && (
-            <label className="check small">
-              <input type="checkbox" checked={item.checked} onChange={(e) => onChange({ checked: e.target.checked })} />
-              I have read this safeguarding text and it does not identify the child, family or anyone else
-            </label>
+              {!item.dropTexts && strict && (
+                <label className="check small">
+                  <input
+                    type="checkbox"
+                    checked={item.checked}
+                    data-undecided={!item.checked || undefined}
+                    onChange={(e) => onChange({ checked: e.target.checked })}
+                  />
+                  I have read this safeguarding text and it does not identify the child, family or anyone else
+                </label>
+              )}
+            </div>
           )}
+
+          <div className="row spread row-foot">
+            <span className="small muted">{showFile ? `${item.fileName}, page ${p.page}` : `Page ${p.page}`}</span>
+            <button className="link" onClick={onNext}>
+              {chip.cls === 'ready' ? 'Done: next to check ›' : 'Next to check ›'}
+            </button>
+          </div>
         </div>
       )}
-    </article>
+    </li>
   );
 }
