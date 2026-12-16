@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { formatDate } from '../domain/dates';
+import { rankExamples } from '../matcher/examples';
 import type { CoverageReport } from '../domain/gapCheck';
 import { EVENT_TYPE_LABELS, GRADES, type EvidenceEvent, type Grade } from '../domain/types';
 import type { Rulebook } from '../rules/types';
@@ -7,6 +9,31 @@ import { Icon } from './Icon';
 
 function evidenceList(events: EvidenceEvent[]) {
   return events.map((e) => `${EVENT_TYPE_LABELS[e.type]} ${formatDate(e.date)}`).join(' · ');
+}
+
+/** RCPCH example scenarios for one capability's domain, closest to the capability first. */
+function Examples({ capabilityText, domain, examples }: { capabilityText: string; domain: number; examples: string[] }) {
+  const [all, setAll] = useState(false);
+  const ranked = rankExamples(capabilityText, examples);
+  const shown = all ? ranked : ranked.slice(0, 3);
+  return (
+    <div className="examples small">
+      <p className="muted">
+        RCPCH example cases for Domain {domain}. The syllabus gives examples for the whole domain, so the ones closest
+        to this capability are listed first. Use them as ideas for cases to write up.
+      </p>
+      <ul>
+        {shown.map((x) => (
+          <li key={x.text}>{x.text}</li>
+        ))}
+      </ul>
+      {ranked.length > 3 && (
+        <button className="link-button" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${ranked.length} examples`}
+        </button>
+      )}
+    </div>
+  );
 }
 
 const plural = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
@@ -23,6 +50,15 @@ export function CapabilitiesScreen({ coverage, rulebook, grade, onAdd, onImport 
   const specialty = grade !== undefined && GRADES.indexOf(grade) >= GRADES.indexOf('ST5');
   const total = coverage.domains.reduce((a, d) => a + d.capabilities.length, 0);
   const zero = coverage.domains.reduce((a, d) => a + d.zeroCount, 0);
+  const [openExamples, setOpenExamples] = useState<Set<string>>(new Set());
+  const toggleExamples = (key: string) =>
+    setOpenExamples((s) => {
+      const next = new Set(s);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const examplesFor = (n: number) => rulebook.domains.find((x) => x.number === n)?.illustrations ?? [];
   return (
     <div className="stack">
       <h2 className="page-title">
@@ -117,6 +153,18 @@ export function CapabilitiesScreen({ coverage, rulebook, grade, onAdd, onImport 
                       </ul>
                     )}
                     {c.events.length > 0 && <div className="small muted">{evidenceList(c.events)}</div>}
+                    {examplesFor(d.number).length > 0 && (
+                      <button
+                        className="link-button small noprint"
+                        aria-expanded={openExamples.has(c.key)}
+                        onClick={() => toggleExamples(c.key)}
+                      >
+                        {openExamples.has(c.key) ? 'Hide examples' : 'View examples'}
+                      </button>
+                    )}
+                    {openExamples.has(c.key) && (
+                      <Examples capabilityText={c.text} domain={d.number} examples={examplesFor(d.number)} />
+                    )}
                   </td>
                 </tr>
               ))}
@@ -164,6 +212,16 @@ export function CapabilitiesScreen({ coverage, rulebook, grade, onAdd, onImport 
                   <li key={k.kc}>{k.text}</li>
                 ))}
               </ol>
+              {(d.illustrations?.length ?? 0) > 0 && (
+                <details className="examples small">
+                  <summary>View examples ({d.illustrations!.length})</summary>
+                  <ul>
+                    {d.illustrations!.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </details>
           ))}
         </div>

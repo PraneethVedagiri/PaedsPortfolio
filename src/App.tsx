@@ -204,7 +204,7 @@ export function App() {
               await p.saveSettings({ ...settings, ...patch });
               go('dashboard', {
                 force: true,
-                message: `Imported ${rs.length} ${rs.length === 1 ? 'entry' : 'entries'} from Kaizen. The PDF and every name in it have been discarded.`,
+                message: `Imported ${rs.length} ${rs.length === 1 ? 'entry' : 'entries'} from Kaizen. The PDF files and every name in them have been discarded.`,
               });
             }}
           />

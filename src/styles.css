@@ -348,3 +348,19 @@ mark.allowed { background: var(--done-bg); }
   table.list th, table.list td { padding: 3px 6px; font-size: 0.8rem; }
   .groups.dimmed { opacity: 1; }
 }
+
+/* RCPCH example cases on the Capabilities screen */
+.link-button { background: none; border: none; padding: 2px 0; color: var(--brand); cursor: pointer; text-decoration: underline; font: inherit; }
+.link-button:hover { text-decoration: none; }
+.examples { margin-top: 6px; padding: 8px 12px; border-left: 3px solid var(--brand); background: var(--brand-tint); border-radius: var(--r-sm); }
+.examples ul { margin: 6px 0; padding-left: 18px; }
+.examples li { margin-bottom: 6px; line-height: 1.45; }
+.examples p { margin: 0 0 4px; }
+
+/* On phones the three capability columns don't fit side by side: stack them. */
+@media (max-width: 760px) {
+  table.caps, table.caps tbody, table.caps tr, table.caps td { display: block; width: auto !important; }
+  table.caps tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+  table.caps td { border-bottom: 0; padding: 2px 6px; }
+  table.caps td:nth-child(1), table.caps td:nth-child(2) { display: inline-block; }
+}

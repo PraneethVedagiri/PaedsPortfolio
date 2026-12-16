@@ -11,7 +11,7 @@ import {
 } from '../domain/types';
 import { importKey, parseKaizen, type ParsedEvent, type ParseResult } from '../import/parseKaizen';
 import { readPdfLines } from '../import/pdfText';
-import { applyDecisions, detect, type Decision, type Finding } from '../privacy/guard';
+import { applyDecisions, detect, Placeholders, type Decision, type Finding } from '../privacy/guard';
 import { newId, nowStamp } from '../storage/storage';
 import { Icon } from './Icon';
 
@@ -28,29 +28,70 @@ interface TextState {
   raw: string;
   findings: Finding[];
   decisions: (Decision | undefined)[];
+  /** The trainee's edit in progress. Nothing is kept until it is checked again. */
+  draft?: string;
 }
 
 interface Item {
   parsed: ParsedEvent;
+  /** Unique across all the files in this import. */
+  key: string;
+  /** The PDF this entry came from, shown when several files are imported together. */
+  fileName: string;
   include: boolean;
   type?: EventType;
   date?: string;
-  duplicate: boolean;
+  /** 'saved': already in the portfolio. 'batch': the same entry is in an earlier file of this import. */
+  duplicate?: 'saved' | 'batch';
   texts: TextState[];
   /** "Leave out the text": keep the entry without any free text. */
   dropTexts: boolean;
   /** Strict mode: the trainee has read the text, even with no alerts. */
   checked: boolean;
+  /** Shows text that had no alerts, so it can still be edited. */
+  showTexts?: boolean;
 }
+
+/** The PDFs among the chosen or dropped files. */
+const pdfsOf = (list: FileList | null) =>
+  Array.from(list ?? []).filter((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
 
 const strictFor = (t?: EventType) => t === 'SAFEGUARDING_CBD';
 
-function buildItems(result: ParseResult, existing: Set<string>, allowList: string[]): Item[] {
+/** The combined result of every PDF read in this import. */
+interface Batch {
+  /** Names and places from all the PDFs. IN MEMORY ONLY: for the guard, never stored. */
+  namesForGuard: string[];
+  generatedOn?: string;
+  /** SHA-256 of each file read, to recognise the same file chosen twice. */
+  hashes: string[];
+  files: string[];
+}
+
+/** A fingerprint of the file's bytes, worked out on this device. Identical files give the same value. */
+export async function fileHash(data: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function buildItems(
+  result: ParseResult,
+  fileName: string,
+  fileNo: number,
+  existing: Set<string>,
+  inBatch: Set<string>,
+  knownNames: string[],
+  allowList: string[],
+): Item[] {
   return result.events.map((parsed) => {
-    const dup = existing.has(importKey(parsed));
+    const k = importKey(parsed);
+    const dup = existing.has(k) ? 'saved' : inBatch.has(k) ? 'batch' : undefined;
+    inBatch.add(k);
     const strict = strictFor(parsed.type);
     return {
       parsed,
+      key: `${fileNo}-${parsed.index}`,
+      fileName,
       include: !!parsed.type && !!parsed.date && !dup,
       type: parsed.type,
       date: parsed.date,
@@ -58,7 +99,7 @@ function buildItems(result: ParseResult, existing: Set<string>, allowList: strin
       dropTexts: false,
       checked: false,
       texts: parsed.texts.map((t) => {
-        const findings = detect(t.raw, { knownNames: result.namesForGuard, allowList, strict });
+        const findings = detect(t.raw, { knownNames, allowList, strict });
         return { label: t.label, raw: t.raw, findings, decisions: findings.map(() => undefined) };
       }),
     };
@@ -79,11 +120,12 @@ export function itemReady(item: Item): boolean {
   if (!item.include) return true;
   if (!item.type || !isValidIsoDate(item.date)) return false;
   if (item.dropTexts || item.texts.length === 0) return true;
+  if (item.texts.some((t) => t.draft !== undefined)) return false;
   const decided = item.texts.every((t) => t.decisions.every((d) => d !== undefined));
   return decided && (!strictFor(item.type) || item.checked);
 }
 
-function Highlighted({ raw: text, findings, decisions }: TextState) {
+function Highlighted({ raw: text, findings, decisions, ph }: TextState & { ph: Placeholders }) {
   const parts: React.ReactNode[] = [];
   let pos = 0;
   findings.forEach((f, i) => {
@@ -91,7 +133,7 @@ function Highlighted({ raw: text, findings, decisions }: TextState) {
     const d = decisions[i];
     parts.push(
       <mark key={i} className={d === 'redact' ? 'redacted' : d === 'allow' ? 'allowed' : 'flag'} title={f.reason}>
-        {d === 'redact' ? `[${f.kind}]` : text.slice(f.start, f.end)}
+        {d === 'redact' ? ph.for(f) : text.slice(f.start, f.end)}
       </mark>,
     );
     pos = f.end;
@@ -103,7 +145,7 @@ function Highlighted({ raw: text, findings, decisions }: TextState) {
 export function ImportScreen({ settings, records, onImport, onDirtyChange }: Props) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<ParseResult | null>(null);
+  const [result, setResult] = useState<Batch | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   useEffect(() => onDirtyChange?.(result !== null), [result, onDirtyChange]);
 
@@ -112,21 +154,84 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
     [records],
   );
 
-  async function readFile(file: File) {
+  /** Reads one or more PDFs on this device and adds their entries to the review. The same file
+   * chosen twice is read once, and an entry already in the portfolio or in an earlier file of
+   * this import is left unticked. */
+  async function readFiles(files: File[]) {
+    if (!files.length) return;
     setBusy(true);
-    setStatus('Reading the PDF on this device…');
+    const notes: string[] = [];
+    const batch: Batch = result ?? { namesForGuard: [], hashes: [], files: [] };
+    const reads: { name: string; fileNo: number; parsed: ParseResult }[] = [];
+    const prior = new Map((settings?.importedFiles ?? []).map((f) => [f.hash, f]));
     try {
-      const pages = await readPdfLines(await file.arrayBuffer());
-      const parsed = parseKaizen(pages);
-      if (parsed.looksScanned) {
-        setStatus('No text found. This looks like a scanned image, which the app cannot read. Download the report from Kaizen again as a text PDF.');
+      for (const [n, file] of files.entries()) {
+        setStatus(`Reading ${files.length > 1 ? `PDF ${n + 1} of ${files.length}` : 'the PDF'} on this device…`);
+        try {
+          const data = await file.arrayBuffer();
+          const hash = await fileHash(data);
+          if (batch.hashes.includes(hash)) {
+            notes.push(`${file.name} is identical to a file already added, so it was skipped.`);
+            continue;
+          }
+          const pages = await readPdfLines(data);
+          const parsed = parseKaizen(pages);
+          if (parsed.looksScanned) {
+            notes.push(`${file.name}: no text found. It looks like a scanned image, which the app cannot read. Download it from Kaizen again as a text PDF.`);
+            continue;
+          }
+          const before = prior.get(hash);
+          if (before) notes.push(`You imported ${file.name} before, on ${formatDate(before.importedAt.slice(0, 10))}. Entries already saved are unticked.`);
+          batch.hashes.push(hash);
+          batch.files.push(file.name);
+          reads.push({ name: file.name, fileNo: batch.hashes.length, parsed });
+        } catch (e) {
+          notes.push(`Could not read ${file.name}: ${(e as Error).message}`);
+        }
+      }
+      if (!reads.length) {
+        setStatus(notes.join(' ') || 'No PDF was read.');
         return;
       }
-      setResult(parsed);
-      setItems(buildItems(parsed, existingKeys, settings?.guardAllowList ?? []));
-      setStatus(`Found ${parsed.events.length} entries. Check them below before importing.`);
-    } catch (e) {
-      setStatus(`Could not read this PDF: ${(e as Error).message}`);
+      // Every name from every file is checked in every file's text.
+      const names = new Set(batch.namesForGuard);
+      for (const r of reads) r.parsed.namesForGuard.forEach((x) => names.add(x));
+      batch.namesForGuard = [...names];
+      for (const r of reads) {
+        if (r.parsed.generatedOn && (!batch.generatedOn || r.parsed.generatedOn > batch.generatedOn)) batch.generatedOn = r.parsed.generatedOn;
+      }
+      const inBatch = new Set(items.map((x) => importKey({ ...x.parsed, type: x.type, date: x.date })));
+      const allow = settings?.guardAllowList ?? [];
+      const added: Item[] = [];
+      for (const r of reads) added.push(...buildItems(r.parsed, r.name, r.fileNo, existingKeys, inBatch, batch.namesForGuard, allow));
+      setResult({ ...batch });
+      // Names from the new files are also looked for in entries already on screen. Decisions
+      // already made on an alert are kept.
+      const recheck = (x: Item): Item => ({
+        ...x,
+        texts: x.texts.map((t) => {
+          if (t.draft !== undefined) return t;
+          const findings = detect(t.raw, { knownNames: batch.namesForGuard, allowList: allow, strict: strictFor(x.type) });
+          const decisions = findings.map((f) => {
+            const old = t.findings.findIndex((o) => o.start === f.start && o.end === f.end);
+            return old >= 0 ? t.decisions[old] : undefined;
+          });
+          return { ...t, findings, decisions };
+        }),
+      });
+      setItems((xs) => [...xs.map(recheck), ...added]);
+      const total = added.length;
+      const dupes = added.filter((x) => x.duplicate).length;
+      setStatus(
+        [
+          `Found ${total} ${total === 1 ? 'entry' : 'entries'} in ${reads.length} ${reads.length === 1 ? 'file' : 'files'}.`,
+          dupes ? `${dupes} ${dupes === 1 ? 'is' : 'are'} already imported or repeated, and unticked.` : '',
+          'Check them below before importing.',
+          ...notes,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
     } finally {
       setBusy(false);
     }
@@ -142,6 +247,36 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       ),
     );
 
+  /** Starts, updates or finishes editing a text. Finishing runs the guard again on the edited
+   * text, so every edit is checked before anything can be imported. */
+  const editText = (i: number, t: number, action: 'start' | 'cancel' | 'done' | { draft: string }) =>
+    setItems((xs) =>
+      xs.map((x, j) => {
+        if (j !== i) return x;
+        return {
+          ...x,
+          checked: false,
+          // Keep the text on screen after an edit, even if no alerts are left.
+          showTexts: true,
+          texts: x.texts.map((tx, k) => {
+            if (k !== t) return tx;
+            if (action === 'start') return { ...tx, draft: tx.raw };
+            if (action === 'cancel') return { ...tx, draft: undefined };
+            if (action === 'done') {
+              const raw = (tx.draft ?? tx.raw).trim();
+              const findings = detect(raw, {
+                knownNames: result?.namesForGuard ?? [],
+                allowList: settings?.guardAllowList ?? [],
+                strict: strictFor(x.type),
+              });
+              return { label: tx.label, raw, findings, decisions: findings.map(() => undefined) };
+            }
+            return { ...tx, draft: action.draft };
+          }),
+        };
+      }),
+    );
+
   function cancel() {
     // Drops the parsed PDF, including the in-memory name list.
     setResult(null);
@@ -155,11 +290,12 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
     for (const item of items) {
       if (!item.include) continue;
       const p = item.parsed;
+      const ph = new Placeholders();
       const texts = item.dropTexts
         ? []
         : item.texts.map((t) => {
             t.findings.forEach((f, n) => t.decisions[n] === 'allow' && allowed.add(f.text));
-            return { label: t.label, text: applyDecisions(t.raw, t.findings, t.decisions as Decision[]) };
+            return { label: t.label, text: applyDecisions(t.raw, t.findings, t.decisions as Decision[], ph) };
           });
       const ev: EvidenceEvent = {
         id: newId(),
@@ -189,10 +325,15 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
     await onImport(out, {
       guardAllowList: [...allowed],
       lastImport: { generatedOn: result?.generatedOn, importedAt: nowStamp(), events: out.length },
+      // Only a fingerprint of each file is kept, to recognise it if it is chosen again.
+      importedFiles: [
+        ...(settings?.importedFiles ?? []).filter((f) => !result?.hashes.includes(f.hash)),
+        ...(result?.hashes ?? []).map((hash) => ({ hash, importedAt: nowStamp() })),
+      ].slice(-200),
     });
     setResult(null);
     setItems([]);
-    setStatus(`Imported ${out.length} entries. The PDF and every name in it have been discarded.`);
+    setStatus(`Imported ${out.length} entries. The ${(result?.files.length ?? 1) > 1 ? 'PDFs' : 'PDF'} and every name in ${(result?.files.length ?? 1) > 1 ? 'them' : 'it'} have been discarded.`);
   }
 
   function goToNextPending() {
@@ -212,7 +353,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       <h2>Import from Kaizen</h2>
       <ol className="steps" aria-label="Import steps">
         <li className={result ? 'done' : 'current'} aria-current={result ? undefined : 'step'}>
-          <span>1</span> Choose PDF
+          <span>1</span> Choose PDFs
         </li>
         <li className={result ? 'current' : ''} aria-current={result ? 'step' : undefined}>
           <span>2</span> Check entries
@@ -232,13 +373,23 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
-              const f = e.dataTransfer.files[0];
-              if (f) void readFile(f);
+              void readFiles(pdfsOf(e.dataTransfer.files));
             }}
           >
-            <input type="file" accept="application/pdf,.pdf" className="visually-hidden" disabled={busy} onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
+            <input
+              type="file"
+              multiple
+              accept="application/pdf,.pdf"
+              className="visually-hidden"
+              disabled={busy}
+              onChange={(e) => {
+                void readFiles(pdfsOf(e.target.files));
+                e.target.value = '';
+              }}
+            />
             <Icon name="upload" size={40} />
-            <strong className="dz-title">Choose or drop your Kaizen PDF</strong>
+            <strong className="dz-title">Choose or drop your Kaizen PDFs</strong>
+            <span className="small muted">You can choose several at once. A file added twice is only read once.</span>
             <span className="small muted">
               <Icon name="shield" size={14} /> The file stays on this device. It is read here and never uploaded.
             </span>
@@ -255,8 +406,22 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             as completed: untick any that are not.
             {result.generatedOn && ` Report generated ${formatDate(result.generatedOn)}.`}
           </p>
+          <label className="button small noprint">
+            <Icon name="upload" size={14} /> Add another PDF
+            <input
+              type="file"
+              multiple
+              accept="application/pdf,.pdf"
+              className="visually-hidden"
+              disabled={busy}
+              onChange={(e) => {
+                void readFiles(pdfsOf(e.target.files));
+                e.target.value = '';
+              }}
+            />
+          </label>
           {order.map(({ x: item, i }) => (
-            <ReviewItem key={item.parsed.index} item={item} onChange={(p) => update(i, p)} onDecide={(t, f, d) => decide(i, t, f, d)} />
+            <ReviewItem key={item.key} item={item} showFile={(result?.files.length ?? 0) > 1} onChange={(p) => update(i, p)} onDecide={(t, f, d) => decide(i, t, f, d)} onEdit={(t, a) => editText(i, t, a)} />
           ))}
           <div className="row sticky-actions">
             <button className="primary" disabled={notReady > 0 || included.length === 0} onClick={doImport}>
@@ -279,15 +444,21 @@ function ReviewItem({
   item,
   onChange,
   onDecide,
+  onEdit,
+  showFile,
 }: {
   item: Item;
+  showFile: boolean;
   onChange(p: Partial<Item>): void;
   onDecide(text: number, finding: number, d: Decision): void;
+  onEdit(text: number, action: 'start' | 'cancel' | 'done' | { draft: string }): void;
 }) {
   const p = item.parsed;
   const strict = strictFor(item.type);
   const alerts = item.texts.reduce((a, t) => a + t.findings.length, 0);
   const ready = itemReady(item);
+  // Same letters as the import will use, so the preview matches what is kept.
+  const ph = new Placeholders();
   return (
     <article className={`review ${item.include ? '' : 'excluded'} ${ready ? '' : 'pending'}`} tabIndex={-1}>
       {!ready && <p className="small warn"><strong>Needs checking:</strong> {pendingReason(item)}</p>}
@@ -303,8 +474,11 @@ function ReviewItem({
           ))}
         </select>
         <input type="date" aria-label="Date" value={item.date ?? ''} onChange={(e) => onChange({ date: e.target.value || undefined })} />
-        <span className="small muted">Page {p.page}</span>
-        {item.duplicate && <span className="small">Already imported</span>}
+        <span className="small muted">
+          {showFile ? `${item.fileName}, page ${p.page}` : `Page ${p.page}`}
+        </span>
+        {item.duplicate === 'saved' && <span className="small">Already imported</span>}
+        {item.duplicate === 'batch' && <span className="small">Also in an earlier file</span>}
         {strict && <span className="badge s-missing">Strict check</span>}
       </div>
       {!p.type && <p className="small muted">Title in the PDF: “{p.title.slice(0, 80)}”</p>}
@@ -328,13 +502,43 @@ function ReviewItem({
               <input type="checkbox" checked={item.dropTexts} onChange={(e) => onChange({ dropTexts: e.target.checked })} />
               Leave out the text (keep the entry without it)
             </label>
+            {!item.dropTexts && alerts === 0 && !strict && (
+              <button className="chip" onClick={() => onChange({ showTexts: !item.showTexts })}>
+                {item.showTexts ? 'Hide text' : 'Show and edit text'}
+              </button>
+            )}
           </div>
-          {!item.dropTexts && (alerts > 0 || strict) &&
+          {!item.dropTexts && (alerts > 0 || strict || item.showTexts) &&
             item.texts.map((t, ti) => (
               <div key={ti} className="text-block">
-                <div className="small muted">{t.label}</div>
-                <Highlighted {...t} />
-                {t.findings.map((f, fi) => (
+                <div className="row small muted">
+                  <span>{t.label}</span>
+                  {t.draft === undefined && (
+                    <button className="chip" onClick={() => onEdit(ti, 'start')}>
+                      Edit text
+                    </button>
+                  )}
+                </div>
+                {t.draft !== undefined ? (
+                  <>
+                    <textarea
+                      aria-label={`Edit ${t.label}`}
+                      value={t.draft}
+                      rows={Math.min(10, Math.max(3, Math.ceil(t.draft.length / 80)))}
+                      onChange={(e) => onEdit(ti, { draft: e.target.value })}
+                    />
+                    <div className="row small">
+                      <button className="primary" onClick={() => onEdit(ti, 'done')}>
+                        Done editing
+                      </button>
+                      <button onClick={() => onEdit(ti, 'cancel')}>Cancel edit</button>
+                      <span className="muted">The edited text is checked again when you finish.</span>
+                    </div>
+                  </>
+                ) : (
+                  <Highlighted {...t} ph={ph} />
+                )}
+                {t.draft === undefined && t.findings.map((f, fi) => (
                   <div key={fi} className="row small finding">
                     <span>
                       “{f.text}”: {f.reason}

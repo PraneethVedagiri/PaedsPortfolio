@@ -90,7 +90,7 @@ export interface MsfDetails {
 export interface EventText {
   /** The field's label, e.g. "Initial reflections". */
   label: string;
-  /** Redacted text: identifying details replaced with [NAME], [PLACE] and similar. */
+  /** Redacted text: people replaced with A, B, C, places with X, Y, Z, and other details with [date], [number] and similar. */
   text: string;
 }
 
@@ -177,6 +177,8 @@ export interface Settings extends BaseRecord {
   missingWindowWeeks: number;
   /** The last Kaizen PDF imported, for the data freshness line. */
   lastImport?: { generatedOn?: IsoDate; importedAt: string; events: number };
+  /** SHA-256 fingerprints of PDFs already imported, so the same file is recognised. No content. */
+  importedFiles?: { hash: string; importedAt: string }[];
   /** When a backup was last downloaded, for the backup reminder. */
   lastBackupAt?: string;
   /** Words the trainee marked "Not identifying", so the guard does not flag them again. */

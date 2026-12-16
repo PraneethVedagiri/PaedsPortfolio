@@ -59,6 +59,19 @@ interface PatternRule {
   group?: number;
 }
 
+/** Words that describe a kind of site rather than name one, so "the Children's Ward" is not flagged. */
+const GENERIC_SITE_WORDS = new Set(
+  ("the a an this that our their his her local district general teaching university community children's childrens " +
+    "paediatric paediatrics neonatal maternity day private nhs foundation trust hospital hospitals ward wards clinic " +
+    "surgery practice medical health centre of and & gp main acute admissions assessment short stay high dependency " +
+    "outpatient outpatients tertiary regional specialist emergency urgent care intensive allergy asthma diabetes epilepsy cardiology respiratory gastro neurology renal endocrine oncology haematology fracture sexual walk-in out hours virtual").split(' '),
+);
+
+/** True when a site phrase holds at least one word that names it, rather than only generic words. */
+function isNamedSite(phrase: string): boolean {
+  return phrase.split(/\s+/).some((w) => !GENERIC_SITE_WORDS.has(w.toLowerCase()));
+}
+
 const PATTERNS: PatternRule[] = [
   { re: /\b\d{3}[ -]?\d{3}[ -]?\d{4}\b/g, kind: 'ID', reason: 'NHS number', test: (m) => isValidNhsNumber(m[0]) },
   { re: /\b(?:DOB|D\.O\.B\.?|date of birth|born)\b[:\s]*[^\s,.;]+(?:[ /.-][^\s,.;]+){0,2}/gi, kind: 'DATE', reason: 'date of birth' },
@@ -76,6 +89,13 @@ const PATTERNS: PatternRule[] = [
     re: /\b\d{1,4}[a-z]?\s+(?:[A-Z][a-z]+\s){1,3}(?:Road|Rd|Street|St|Lane|Ln|Avenue|Ave|Close|Drive|Dr|Way|Crescent|Court|Place|Gardens|Terrace|Grove|Hill|Park|Square|Walk|Row|Mews)\b/g,
     kind: 'PLACE',
     reason: 'street address',
+  },
+  {
+    // Named hospitals, practices and wards, e.g. "Royal Hospital", "St Mary's Infirmary", "Rainbow Ward".
+    re: /\b(?:(?:[A-Z][a-zA-Z'-]*|of|and|&)\s){1,5}(?:Hospital|Hospitals|Infirmary|Hospice|Clinic|Surgery|Practice|Medical Centre|Health Centre|Medical Practice|(?:NHS\s)?(?:Foundation\s)?Trust|Ward)\b(?:\s(?:of|for)(?:\s[A-Z][a-zA-Z'-]*){1,3})?/g,
+    kind: 'PLACE',
+    reason: 'hospital, practice or ward name',
+    test: (m) => isNamedSite(m[0]),
   },
   {
     re: /\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Baby|Master|Sister|Nurse)\.?\s+([A-Z][a-zA-Z'-]+)/g,
@@ -197,7 +217,42 @@ export function detect(text: string, opts: GuardOptions = {}): Finding[] {
 export type Decision = 'redact' | 'allow';
 
 /** Applies the trainee's decisions. Every finding must have one. */
-export function applyDecisions(text: string, findings: Finding[], decisions: Decision[]): string {
+const NAME_LETTERS = 'ABCDEFGHJKLMNOPQRSTUVW'.split('');
+const PLACE_LETTERS = ['X', 'Y', 'Z', 'W', 'V'];
+const OTHER_LABELS: Record<Exclude<FindingKind, 'NAME' | 'PLACE'>, string> = {
+  DATE: '[date]',
+  ID: '[number]',
+  CONTACT: '[contact]',
+  AGE: '[age]',
+};
+
+/** Gives each redacted detail a generic stand-in that keeps the sentence readable: people
+ * become A, B, C and places X, Y, Z. The same name gets the same letter every time it is
+ * used with one instance, so share one instance across all the texts of an entry. */
+export class Placeholders {
+  private seen = new Map<string, string>();
+  private names = 0;
+  private places = 0;
+
+  for(f: Pick<Finding, 'kind' | 'text'>): string {
+    if (f.kind !== 'NAME' && f.kind !== 'PLACE') return OTHER_LABELS[f.kind];
+    const key = `${f.kind}:${f.text.trim().toLowerCase()}`;
+    const known = this.seen.get(key);
+    if (known) return known;
+    const n = f.kind === 'NAME' ? this.names++ : this.places++;
+    const letters = f.kind === 'NAME' ? NAME_LETTERS : PLACE_LETTERS;
+    const label = letters[n % letters.length] + (n >= letters.length ? String(Math.floor(n / letters.length) + 1) : '');
+    this.seen.set(key, label);
+    return label;
+  }
+}
+
+export function applyDecisions(
+  text: string,
+  findings: Finding[],
+  decisions: Decision[],
+  placeholders: Placeholders = new Placeholders(),
+): string {
   if (decisions.length !== findings.length || decisions.some((d) => d !== 'redact' && d !== 'allow')) {
     throw new Error('Every alert needs a decision before the text can be kept.');
   }
@@ -205,7 +260,7 @@ export function applyDecisions(text: string, findings: Finding[], decisions: Dec
   let pos = 0;
   findings.forEach((f, i) => {
     out += text.slice(pos, f.start);
-    out += decisions[i] === 'redact' ? `[${f.kind}]` : text.slice(f.start, f.end);
+    out += decisions[i] === 'redact' ? placeholders.for(f) : text.slice(f.start, f.end);
     pos = f.end;
   });
   return out + text.slice(pos);
