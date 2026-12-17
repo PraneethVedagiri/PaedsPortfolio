@@ -137,5 +137,18 @@ describe('single-form exports', () => {
     expect(r.events).toHaveLength(1);
     expect(r.events[0].type).toBe('MINI_CEX');
   });
+  it('gives one entry when a one-form file repeats its title on every page', () => {
+    const title = '2023 Progress+ Mini-CEX - Mini Clinical Evaluation Exercise';
+    const r = parseKaizen(
+      [
+        [title, 'Event occurred on: 04/02/2026', 'Key Capability 1: Undertakes resuscitation (DO3 CLO3 KC1)'],
+        [title, 'Areas to consider for discussion and feedback', 'Good.'],
+        [title, "Assessor's position: Consultant"],
+      ],
+      { fileName: '2023_Progress+_Mini-CEX_-_Mini_Clinical_Evaluation_Exercise_2026_12_16 (3).pdf' },
+    );
+    expect(r.events.map((e) => [e.type, e.date, e.page, e.lastPage])).toEqual([['MINI_CEX', '2026-02-04', 1, 3]]);
+    expect(r.events[0].assessorIsConsultant).toBe('yes');
+  });
 });
 

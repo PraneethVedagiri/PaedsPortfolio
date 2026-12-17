@@ -33,6 +33,8 @@ export interface ParsedEvent {
   /** Position in the PDF, for ordering and for the review screen. */
   index: number;
   page: number;
+  /** The last page, when the entry runs over several pages of a one-form file. */
+  lastPage?: number;
   title: string;
   /** Undefined when the title matched no rule ("unclassified"). */
   type?: EventType;
@@ -133,6 +135,8 @@ interface Block {
   /** The type came from the file name, not from a title line. */
   fromFileName?: boolean;
   page: number;
+  /** The last page the entry runs to, when it was joined across pages. */
+  lastPage?: number;
   lines: string[];
 }
 
@@ -184,14 +188,18 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
   // A single-form export with no title line that a rule knows: the file name says the form.
   const fileType = opts.fileName ? typeFromFormName(opts.fileName.replace(/\.pdf$/i, '')) : undefined;
   if (fileType) {
-    // A file named after one form holds one entry: a block with no type that follows another
-    // is a heading inside the form (e.g. "Areas to consider for discussion and feedback"), so
-    // it is joined back on.
-    for (let i = blocks.length - 1; i > 0; i--) {
-      if (!blocks[i].type) {
-        blocks[i - 1].lines.push(blocks[i].title, ...blocks[i].lines);
-        blocks.splice(i, 1);
+    // A file named after one form holds exactly one entry. Anything that looked like a new
+    // title inside it (a heading such as "Areas to consider for discussion and feedback", or
+    // the form's title repeated at the top of each page) is joined back onto the first.
+    if (blocks.length > 1) {
+      const first = blocks[0];
+      first.type ??= blocks.find((b) => b.type)?.type;
+      for (const b of blocks.slice(1)) {
+        if (b.title !== first.title) first.lines.push(b.title);
+        first.lines.push(...b.lines);
+        first.lastPage = b.page;
       }
+      blocks.splice(1);
     }
     if (blocks.length === 0 && allText.some((l) => l.trim())) {
       blocks.push({ title: opts.fileName!, page: 1, lines: pages.flatMap((p) => unwrapLabels(p)) });
@@ -207,6 +215,7 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
     const ev: ParsedEvent = {
       index,
       page: block.page,
+      lastPage: block.lastPage,
       title: block.title,
       type: block.type,
       capabilityCodes: [],
