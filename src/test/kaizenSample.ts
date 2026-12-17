@@ -76,3 +76,23 @@ export const SAMPLE_PAGES: string[][] = [
     'Something unknown here.',
   ],
 ];
+
+/** A made-up single-form Mini-CEX export, as Kaizen downloads one form at a time. The
+ * "Areas to consider" heading starts page 2, which used to split the entry in two. */
+export const SAMPLE_MINI_CEX_FILE = '2023_Progress+_Mini-CEX_-_Mini_Clinical_Evaluation_Exercise_2026_12_16.pdf';
+export const SAMPLE_MINI_CEX_PAGES: string[][] = [
+  [
+    '2023 Progress+ Mini-CEX - Mini Clinical Evaluation Exercise',
+    'Event occurred on: 04/02/2026',
+    'Brief clinical summary of the case',
+    'Attended a delivery for a term baby, born in good condition. Reviewed with Dr Fenwhistle.',
+    'Key Capability 1: Undertakes resuscitation (DO3 CLO3 KC1)',
+    `Section filled in by: ${SAMPLE_NAMES.assessor}`,
+    'FILLED IN ON: 6 FEB, 2026',
+  ],
+  [
+    'Areas to consider for discussion and feedback',
+    'Good structured approach to the newborn check.',
+    "Assessor's position: Consultant",
+  ],
+];

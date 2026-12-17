@@ -126,5 +126,16 @@ describe('single-form exports', () => {
     const r = parseKaizen([['2023 RCPCH Progress+ Curriculum Core Level Learning outcomes', '2023 Progress+ Core Level Domain 04 Key Capabilities']]);
     expect(r.events).toHaveLength(0);
   });
+  it('joins an untitled heading back onto the form when the file is named after one form', () => {
+    const r = parseKaizen(
+      [
+        ['2023 Progress+ Mini-CEX - Mini Clinical Evaluation Exercise', 'FILLED IN ON: 2 DEC, 2026'],
+        ['Discussion and feedback report', 'Good.', 'Mystery Feedback', 'More.'],
+      ],
+      { fileName: '2023_Progress+_Mini-CEX_-_Mini_Clinical_Evaluation_Exercise_2026_12_16 (3).pdf' },
+    );
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].type).toBe('MINI_CEX');
+  });
 });
 

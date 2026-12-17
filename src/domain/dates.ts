@@ -45,3 +45,30 @@ export function formatDate(date: IsoDate | undefined): string {
   const [y, m, d] = date.split('-').map(Number);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
+
+/** "08/06/2026": the UK day-first form used in date boxes. */
+export function toUkNumeric(date: IsoDate | undefined): string {
+  if (!isValidIsoDate(date)) return '';
+  const [y, m, d] = date.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+/** Reads a date typed UK style, day first: "8/6/2026", "08-06-26", "8.6.2026" or "8 Jun 2026".
+ * Returns an ISO date, or undefined when it is not a real date. */
+export function parseUkDate(text: string): IsoDate | undefined {
+  const t = text.trim();
+  if (isValidIsoDate(t)) return t;
+  let d: number, m: number, y: number;
+  const num = /^(\d{1,2})[\s/.-](\d{1,2})[\s/.-](\d{2}|\d{4})$/.exec(t);
+  const named = /^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,})\.?,?\s+(\d{2}|\d{4})$/.exec(t);
+  if (num) {
+    [d, m, y] = [Number(num[1]), Number(num[2]), Number(num[3])];
+  } else if (named) {
+    const i = MONTHS.findIndex((x) => named[2].toLowerCase().startsWith(x.toLowerCase()));
+    if (i < 0) return undefined;
+    [d, m, y] = [Number(named[1]), i + 1, Number(named[3])];
+  } else return undefined;
+  if (y < 100) y += 2000;
+  const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return isValidIsoDate(iso) ? iso : undefined;
+}

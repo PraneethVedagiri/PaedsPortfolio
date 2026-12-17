@@ -3,11 +3,12 @@
 // The PDF contains only invented names, places and case details.
 import { writeFileSync } from 'node:fs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { SAMPLE_PAGES } from '../src/test/kaizenSample.ts';
+import { SAMPLE_MINI_CEX_FILE, SAMPLE_MINI_CEX_PAGES, SAMPLE_PAGES } from '../src/test/kaizenSample.ts';
 
+async function write(pages: string[][], name: string, title: string) {
 const doc = await PDFDocument.create();
 const font = await doc.embedFont(StandardFonts.Helvetica);
-for (const lines of SAMPLE_PAGES) {
+for (const lines of pages) {
   const page = doc.addPage([595, 842]);
   let y = 800;
   for (const line of lines) {
@@ -29,6 +30,10 @@ for (const lines of SAMPLE_PAGES) {
     }
   }
 }
-doc.setTitle('Made-up sample Kaizen report');
-writeFileSync(new URL('../test-fixtures/sample-kaizen-report.pdf', import.meta.url), await doc.save());
-console.log('wrote test-fixtures/sample-kaizen-report.pdf');
+doc.setTitle(title);
+writeFileSync(new URL(`../test-fixtures/${name}`, import.meta.url), await doc.save());
+console.log(`wrote test-fixtures/${name}`);
+}
+
+await write(SAMPLE_PAGES, 'sample-kaizen-report.pdf', 'Made-up sample Kaizen report');
+await write(SAMPLE_MINI_CEX_PAGES, SAMPLE_MINI_CEX_FILE, 'Made-up sample Mini-CEX');

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DateInput } from './DateInput';
 import { Icon } from './Icon';
 import { ErrorSummary, FieldError, type Problem } from './ErrorSummary';
 import { formatDate, isValidIsoDate } from '../domain/dates';
@@ -101,7 +102,7 @@ export function SetupScreen({ settings, onSave, welcome }: Props) {
         </label>
         <label>
           Date you started this grade
-          <input type="date" {...fieldProps('setup-start')} value={s.gradeStartDate} onChange={(e) => set('gradeStartDate', e.target.value)} required />
+          <DateInput {...fieldProps('setup-start')} value={s.gradeStartDate} onChange={(e) => set('gradeStartDate', e.target.value)} required />
           <FieldError text={errorFor('setup-start')} />
         </label>
         <label>
@@ -115,18 +116,18 @@ export function SetupScreen({ settings, onSave, welcome }: Props) {
         <label>
           Last ARCP date
           <span className="hint">Leave blank if none in this grade</span>
-          <input type="date" {...fieldProps('setup-last')} value={s.lastArcpDate ?? ''} onChange={(e) => set('lastArcpDate', e.target.value || undefined)} />
+          <DateInput {...fieldProps('setup-last')} value={s.lastArcpDate ?? ''} onChange={(e) => set('lastArcpDate', e.target.value || undefined)} />
           <FieldError text={errorFor('setup-last')} />
         </label>
         <label>
           Next ARCP date
-          <input type="date" {...fieldProps('setup-next')} value={s.nextArcpDate} onChange={(e) => set('nextArcpDate', e.target.value)} required />
+          <DateInput {...fieldProps('setup-next')} value={s.nextArcpDate} onChange={(e) => set('nextArcpDate', e.target.value)} required />
           <FieldError text={errorFor('setup-next')} />
         </label>
         <label>
           Expected CCT date
           <span className="hint">If known</span>
-          <input type="date" value={s.cctDate ?? ''} onChange={(e) => set('cctDate', e.target.value || undefined)} />
+          <DateInput value={s.cctDate ?? ''} onChange={(e) => set('cctDate', e.target.value || undefined)} />
         </label>
       </div>
 
@@ -143,9 +144,9 @@ export function SetupScreen({ settings, onSave, welcome }: Props) {
         <legend>Periods at a different LTFT percentage</legend>
         {s.ltftPeriods.map((p, i) => (
           <div className="row" key={p.id}>
-            <input type="date" id={`period-${p.id}`} aria-label="From" value={p.from} onChange={(e) => set('ltftPeriods', updatePeriod<LtftPeriod>(s.ltftPeriods, i, { from: e.target.value }))} />
+            <DateInput id={`period-${p.id}`} aria-label="From" value={p.from} onChange={(e) => set('ltftPeriods', updatePeriod<LtftPeriod>(s.ltftPeriods, i, { from: e.target.value }))} />
             <span>to</span>
-            <input type="date" aria-label="To" value={p.to} onChange={(e) => set('ltftPeriods', updatePeriod<LtftPeriod>(s.ltftPeriods, i, { to: e.target.value }))} />
+            <DateInput aria-label="To" value={p.to} onChange={(e) => set('ltftPeriods', updatePeriod<LtftPeriod>(s.ltftPeriods, i, { to: e.target.value }))} />
             <input type="number" aria-label="Percent" min={1} max={100} value={p.percent} onChange={(e) => set('ltftPeriods', updatePeriod<LtftPeriod>(s.ltftPeriods, i, { percent: Number(e.target.value) }))} />
             <span>%</span>
             <button type="button" className="link" onClick={() => set('ltftPeriods', s.ltftPeriods.filter((_, j) => j !== i))}>Remove</button>
@@ -158,9 +159,9 @@ export function SetupScreen({ settings, onSave, welcome }: Props) {
         <legend>Time out of programme</legend>
         {s.oopPeriods.map((p, i) => (
           <div className="row" key={p.id}>
-            <input type="date" id={`period-${p.id}`} aria-label="From" value={p.from} onChange={(e) => set('oopPeriods', updatePeriod(s.oopPeriods, i, { from: e.target.value }))} />
+            <DateInput id={`period-${p.id}`} aria-label="From" value={p.from} onChange={(e) => set('oopPeriods', updatePeriod(s.oopPeriods, i, { from: e.target.value }))} />
             <span>to</span>
-            <input type="date" aria-label="To" value={p.to} onChange={(e) => set('oopPeriods', updatePeriod(s.oopPeriods, i, { to: e.target.value }))} />
+            <DateInput aria-label="To" value={p.to} onChange={(e) => set('oopPeriods', updatePeriod(s.oopPeriods, i, { to: e.target.value }))} />
             <button type="button" className="link" onClick={() => set('oopPeriods', s.oopPeriods.filter((_, j) => j !== i))}>Remove</button>
           </div>
         ))}

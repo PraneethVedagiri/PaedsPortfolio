@@ -184,6 +184,15 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
   // A single-form export with no title line that a rule knows: the file name says the form.
   const fileType = opts.fileName ? typeFromFormName(opts.fileName.replace(/\.pdf$/i, '')) : undefined;
   if (fileType) {
+    // A file named after one form holds one entry: a block with no type that follows another
+    // is a heading inside the form (e.g. "Areas to consider for discussion and feedback"), so
+    // it is joined back on.
+    for (let i = blocks.length - 1; i > 0; i--) {
+      if (!blocks[i].type) {
+        blocks[i - 1].lines.push(blocks[i].title, ...blocks[i].lines);
+        blocks.splice(i, 1);
+      }
+    }
     if (blocks.length === 0 && allText.some((l) => l.trim())) {
       blocks.push({ title: opts.fileName!, page: 1, lines: pages.flatMap((p) => unwrapLabels(p)) });
     }

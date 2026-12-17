@@ -96,4 +96,12 @@ describe('de-identification guard', () => {
     const g = detect(more, { knownNames: ['Ottoline'] });
     expect(applyDecisions(more, g, g.map(() => 'redact'), ph)).toBe('B agreed.');
   });
+  it('flags "born" only when a date follows', () => {
+    for (const t of ['The baby was born through thick meconium.', 'He was born in good condition.', 'Born at term by caesarean section.']) {
+      expect(detect(t).map((f) => f.reason), t).not.toContain('date of birth');
+    }
+    for (const t of ['She was born on 3 May 2025.', 'Born 03/05/2025 at term.', 'born 12th March', 'DOB: 01.02.2024']) {
+      expect(detect(t).map((f) => f.reason), t).toContain('date of birth');
+    }
+  });
 });
