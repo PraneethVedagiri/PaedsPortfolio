@@ -221,9 +221,9 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       setStatus(
         [
           fresh
-            ? `Read ${reads.length} ${reads.length === 1 ? 'file' : 'files'}.`
+            ? `Read ${reads.length} ${reads.length === 1 ? 'file' : 'files'} on this device.`
             : `No new entries in ${reads.length === 1 ? 'this file' : `these ${reads.length} files`}.`,
-          dupes ? `${dupes} ${dupes === 1 ? 'entry' : 'entries'} already imported, repeated or left out before ${dupes === 1 ? 'is' : 'are'} hidden.` : '',
+          dupes ? `${dupes} ${dupes === 1 ? 'entry you already have is' : 'entries you already have are'} hidden.` : '',
           importedBefore ? `${importedBefore} of the files ${importedBefore === 1 ? 'was' : 'were'} imported before.` : '',
 
           ...notes,
@@ -406,17 +406,35 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
   const notReady = counts.check;
   const indexed = items.map((x, i) => ({ x, i }));
   const sections: { group: Group; title: string }[] = [
-    { group: 'check', title: 'Needs checking' },
+    { group: 'check', title: 'Needs you' },
     { group: 'ready', title: 'Ready to import' },
     { group: 'off', title: 'Not importing' },
-    ...(showDuplicates ? [{ group: 'seen' as Group, title: 'Already seen' }] : []),
+    ...(showDuplicates ? [{ group: 'seen' as Group, title: 'Already seen before' }] : []),
   ];
   const showFile = (result?.files.length ?? 0) > 1;
   const [importNote, setImportNote] = useState('');
 
   return (
     <section className="panel">
-      <h2>Import from Kaizen</h2>
+      <div className="row spread import-title">
+        <h2>Import from Kaizen</h2>
+        {result && (
+          <label className="button noprint">
+            <Icon name="upload" size={14} /> Add more PDFs
+              <input
+                type="file"
+                multiple
+                accept="application/pdf,.pdf"
+                className="visually-hidden"
+                disabled={busy}
+                onChange={(e) => {
+                  void readFiles(pdfsOf(e.target.files));
+                  e.target.value = '';
+                }}
+              />
+          </label>
+        )}
+      </div>
       <ol className="steps" aria-label="Import steps">
         <li className={result ? 'done' : 'current'} aria-current={result ? undefined : 'step'}>
           <span>1</span> Choose PDFs
@@ -462,32 +480,37 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
           </label>
         </>
       )}
-      <p role="status" className={result ? 'small muted' : ''}>{status}</p>
+      <p role="status" className={result ? 'small muted' : ''}>
+        {status}
+        {result && counts.seen > 0 && (
+          <>
+            {' '}
+            <button className="link inline" onClick={() => setShowDuplicates(!showDuplicates)}>
+              {showDuplicates ? 'Hide them' : 'Show them'}
+            </button>
+          </>
+        )}
+      </p>
 
       {result && (
         <>
-          <div className="row spread import-head">
-            <p className="import-counts" role="status" aria-live="polite">
-              <strong>{counts.check + counts.ready + counts.off} {counts.check + counts.ready + counts.off === 1 ? 'entry' : 'entries'} found</strong>
-              {' · '}
-              <span className="c-ready">{counts.ready} ready</span>
-              {counts.check > 0 && <> · <span className="c-check">{counts.check} need checking</span></>}
-              {counts.off > 0 && <> · {counts.off} not importing</>}
-            </p>
-            <label className="button small noprint">
-              <Icon name="upload" size={14} /> Add another PDF
-              <input
-                type="file"
-                multiple
-                accept="application/pdf,.pdf"
-                className="visually-hidden"
-                disabled={busy}
-                onChange={(e) => {
-                  void readFiles(pdfsOf(e.target.files));
-                  e.target.value = '';
-                }}
-              />
-            </label>
+          <div className="count-tiles" role="status" aria-live="polite">
+            <span className="tile">
+              <strong>{counts.check + counts.ready + counts.off}</strong> new {counts.check + counts.ready + counts.off === 1 ? 'entry' : 'entries'}
+            </span>
+            <span className="tile t-ready">
+              <strong>{counts.ready}</strong> ready
+            </span>
+            {counts.check > 0 && (
+              <span className="tile t-check">
+                <strong>{counts.check}</strong> need you
+              </span>
+            )}
+            {counts.off > 0 && (
+              <span className="tile">
+                <strong>{counts.off}</strong> not importing
+              </span>
+            )}
           </div>
           <details className="note small">
             <summary>What happens to names and dates</summary>
@@ -527,11 +550,6 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
               </div>
             );
           })}
-          {counts.seen > 0 && (
-            <button className="link small" onClick={() => setShowDuplicates(!showDuplicates)}>
-              {showDuplicates ? 'Hide entries already seen' : `Show ${counts.seen} ${counts.seen === 1 ? 'entry' : 'entries'} already seen`}
-            </button>
-          )}
 
           <div className="row sticky-actions import-bar">
             <button
@@ -551,7 +569,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             <button onClick={cancel}>Cancel</button>
             {notReady > 0 && (
               <button className="link" onClick={() => nextToCheck()}>
-                {notReady} {notReady === 1 ? 'needs' : 'need'} checking: go to next ›
+                {notReady} still {notReady === 1 ? 'needs' : 'need'} you · go to next ›
               </button>
             )}
             {importNote && <span className="small warn" role="alert">{importNote}</span>}
@@ -578,12 +596,28 @@ function sortRows(xs: Item[]): Item[] {
 const undecidedCount = (item: Item) =>
   item.dropTexts ? 0 : item.texts.reduce((n, t) => n + t.decisions.filter((d) => d === undefined).length, 0);
 
+/** The short description on a collapsed row: capabilities, then what is in the entry. */
+function rowSummary(item: Item): string {
+  const p = item.parsed;
+  const n = p.capabilityCodes.length;
+  const parts = [n ? `${n} ${n === 1 ? 'capability' : 'capabilities'}` : 'no codes'];
+  if (!item.type) parts.push(`“${p.title.slice(0, 40)}” in the PDF`);
+  if (p.dops?.procedure) parts.push(`${PROCEDURE_LABELS[p.dops.procedure]}${p.dops.competentUnsupervised ? ' · competent unsupervised' : ''}`);
+  if (p.significantConcerns) parts.push('Concerns raised');
+  if (item.type && !p.dops?.procedure && p.texts.length) {
+    const labels = p.texts.map((t) => t.label);
+    parts.push(labels.slice(0, 2).join(', ') + (labels.length > 2 ? ` and ${labels.length - 2} more` : ''));
+  }
+  return parts.join(' · ');
+}
+
 /** The status chip on a row: what the entry still needs, or why it is not being imported. */
 function statusChip(item: Item): { text: string; cls: string } {
   if (item.duplicate === 'saved') return { text: 'Already imported', cls: 'muted' };
   if (item.duplicate === 'batch') return { text: 'In an earlier file', cls: 'muted' };
   if (item.duplicate === 'seen') return { text: 'Left out last time', cls: 'muted' };
   if (!item.include) return { text: 'Not importing', cls: 'muted' };
+  if (!item.type && !isValidIsoDate(item.date)) return { text: 'Choose type and date', cls: 'check' };
   if (!item.type) return { text: 'Choose type', cls: 'check' };
   if (!isValidIsoDate(item.date)) return { text: 'Add date', cls: 'check' };
   if (!item.dropTexts && item.texts.some((t) => t.draft !== undefined)) return { text: 'Finish editing', cls: 'check' };
@@ -646,9 +680,7 @@ function ReviewRow({
             <span className="row-main">
               <span className="row-date">{dateLabel}</span>
               <span className={item.type ? 'row-type' : 'row-type warn'}>{typeLabel}</span>
-              <span className="row-codes muted">
-                {codes ? `${codes} ${codes === 1 ? 'capability' : 'capabilities'}` : 'no codes'}
-              </span>
+              <span className="row-codes muted">{rowSummary(item)}</span>
             </span>
             <span className={`status-chip sc-${chip.cls}`}>{chip.text}</span>
             <Icon name="chevron" size={16} className="chev" />
@@ -688,6 +720,10 @@ function ReviewRow({
             {p.dops?.procedure && ` · ${PROCEDURE_LABELS[p.dops.procedure]}`}
             {p.dops && ` · ${p.dops.competentUnsupervised ? 'Competent to perform unsupervised' : 'Not rated competent unsupervised'}`}
             {p.significantConcerns && ' · Concerns raised'}
+            <span className="muted">
+              {' · '}From {showFile ? `${item.fileName}, ` : ''}
+              {p.lastPage && p.lastPage !== p.page ? `pages ${p.page} to ${p.lastPage}` : `page ${p.page}`}
+            </span>
           </p>
           {p.warnings.map((w) => (
             <p key={w} className="small warn">{w}</p>
@@ -701,7 +737,7 @@ function ReviewRow({
                 </strong>
                 {!item.dropTexts && left > 0 && (
                   <button className="primary small" onClick={onRedactAll}>
-                    {left === 1 ? 'Redact it' : `Redact all ${left}`}
+                    {left === 1 ? 'Redact it' : left === 2 ? 'Redact both' : `Redact all ${left}`}
                   </button>
                 )}
                 <label className="check small">
@@ -791,10 +827,9 @@ function ReviewRow({
             </div>
           )}
 
-          <div className="row spread row-foot">
-            <span className="small muted">{showFile ? `${item.fileName}, page ${p.page}` : `Page ${p.page}`}</span>
+          <div className="row row-foot">
             <button className="link" onClick={onNext}>
-              {chip.cls === 'ready' ? 'Done: next to check ›' : 'Next to check ›'}
+              {chip.cls === 'ready' ? 'Done · next to check ›' : 'Skip for now · next to check ›'}
             </button>
           </div>
         </div>

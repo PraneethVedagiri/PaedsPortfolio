@@ -418,3 +418,14 @@ details.note > summary { cursor: pointer; font-weight: 600; }
   .import-bar button.primary { flex-basis: 100%; }
 }
 .row-panel select, .row-panel .field { max-width: 100%; min-width: 0; }
+
+/* Import page, as in the approved mockup */
+.import-title { align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
+.import-title h2 { margin: 0; }
+.count-tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 4px; }
+.count-tiles .tile { border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-md); padding: 8px 14px; }
+.count-tiles .tile strong { font-size: 1.3rem; margin-right: 4px; }
+.count-tiles .t-ready { background: var(--done-bg); color: var(--done); border-color: transparent; }
+.count-tiles .t-check { background: var(--behind-bg); color: var(--behind); border-color: transparent; }
+button.link.inline { padding: 0; min-height: 0; text-decoration: underline; font-weight: 500; }
+.row-foot { justify-content: flex-end; }
