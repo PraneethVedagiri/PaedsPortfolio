@@ -1,6 +1,6 @@
 // Made-up text only.
 import { describe, expect, it } from 'vitest';
-import { applyDecisions, detect, isValidNhsNumber, Placeholders } from './guard';
+import { applyDecisions, detect, isValidNhsNumber, namesToSearchTerms, Placeholders } from './guard';
 
 const kinds = (t: string, o = {}) => detect(t, o).map((f) => f.reason);
 
@@ -103,5 +103,18 @@ describe('de-identification guard', () => {
     for (const t of ['She was born on 3 May 2025.', 'Born 03/05/2025 at term.', 'born 12th March', 'DOB: 01.02.2024']) {
       expect(detect(t).map((f) => f.reason), t).toContain('date of birth');
     }
+  });
+});
+
+describe('names from the PDF', () => {
+  it('does not search for ordinary words that ran into a name field', () => {
+    const terms = namesToSearchTerms(['Zebedee Quillon', 'Handover Assessment Tool (HAT)', 'For more information', 'which', 'with']);
+    expect(terms).toContain('Zebedee');
+    expect(terms).toContain('Quillon');
+    for (const w of ['Handover', 'HAT', 'For', 'more', 'information', 'which', 'with']) expect(terms).not.toContain(w);
+    const f = detect('Good handover with all the information, which helped me develop more based on progress.', {
+      knownNames: ['Zebedee Quillon', 'Handover Assessment Tool (HAT)', 'For more information'],
+    });
+    expect(f.filter((x) => x.reason === 'name or place from this PDF')).toEqual([]);
   });
 });

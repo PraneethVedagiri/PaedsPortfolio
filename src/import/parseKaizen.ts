@@ -63,6 +63,18 @@ const REPORT_HEADER_RE = /^All ePortfolio Report\b/i;
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
+// A name or Location field can run on into the next question or a sentence of free text,
+// because the field ends only where the next known label starts. Keep only lines that read
+// like a name or a place: short, and every word capitalised apart from joining words.
+const NAME_JOINERS = /^(?:de|da|di|du|del|der|den|van|von|la|le|bin|binti|al|el|of|and|the|upon|on|in|&)$/i;
+export function looksLikeNameOrPlace(p: string): boolean {
+  if (!p || /^\d+$/.test(p) || p.length > 80) return false;
+  if (/[.!?;:]\s*\S/.test(p) || /[.!?]$/.test(p)) return false;
+  const words = p.split(/\s+/).filter((w) => /[A-Za-z]/.test(w));
+  if (words.length === 0 || words.length > 6) return false;
+  return words.every((w) => NAME_JOINERS.test(w) || /^[^A-Za-z]*[A-Z]/.test(w));
+}
+
 export function parseKaizenDate(text: string): IsoDate | undefined {
   const named = DATE_PATTERNS[0].exec(text);
   if (named) {
@@ -180,7 +192,7 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
         if (gen && !result.generatedOn) result.generatedOn = parseKaizenDate(gen[1]);
         const f = matchField(line);
         if (f?.rule.kind === 'grade') result.grade ??= GRADES.find((x) => new RegExp(`\\b${x}\\b`).test(f.rest));
-        if (f?.rule.kind === 'discard' && f.rest) result.namesForGuard.push(...f.rest.split(',').map((x) => x.trim()).filter(Boolean));
+        if (f?.rule.kind === 'discard' && f.rest) result.namesForGuard.push(...f.rest.split(',').map((x) => x.trim()).filter(looksLikeNameOrPlace));
       }
     }
   });
@@ -299,7 +311,7 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
           // Names and places: only into the guard's in-memory list.
           for (const part of value.split(/\n|,/)) {
             const p = part.trim();
-            if (p && !/^\d+$/.test(p)) result.namesForGuard.push(p);
+            if (looksLikeNameOrPlace(p)) result.namesForGuard.push(p);
           }
           break;
         case 'freeText':

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_NAMES, SAMPLE_PAGES } from '../test/kaizenSample';
-import { parseKaizen, parseKaizenDate } from './parseKaizen';
+import { looksLikeNameOrPlace, parseKaizen, parseKaizenDate } from './parseKaizen';
 import { itemsToLines } from './pdfText';
 
 describe('Kaizen PDF parser (made-up sample)', () => {
@@ -152,3 +152,15 @@ describe('single-form exports', () => {
   });
 });
 
+
+describe('looksLikeNameOrPlace', () => {
+  it('keeps names and places, not sentences', () => {
+    expect(looksLikeNameOrPlace('Dr Zebedee Quillon')).toBe(true);
+    expect(looksLikeNameOrPlace('Ward 7, Elsewhere General')).toBe(true);
+    expect(looksLikeNameOrPlace('Ludwig van Ottoline')).toBe(true);
+    expect(looksLikeNameOrPlace('For more information on handover, see the guide')).toBe(false);
+    expect(looksLikeNameOrPlace('Based on progress with the team')).toBe(false);
+    expect(looksLikeNameOrPlace('Gave a clear handover.')).toBe(false);
+    expect(looksLikeNameOrPlace('12345')).toBe(false);
+  });
+});

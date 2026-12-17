@@ -161,16 +161,37 @@ function wordListFindings(text: string, words: Iterable<string>, kind: FindingKi
   return out;
 }
 
+// Ordinary English and portfolio words. A name or place field in the PDF can run into the
+// next question or sentence, so its words are only searched for when they are not one of these.
+const ORDINARY_WORDS = new Set(
+  (
+    'a about above after again against all also am an and any are as at be because been before being below between both but by can could ' +
+    'did do does doing done down during each few for from further had has have having he her here hers him his how i if in into is it its ' +
+    'just me more most my no nor not now of off on once only or other our out over own same she should so some such than that the their ' +
+    'them then there these they this those through to too under until up very was we were what when where which while who whom why will ' +
+    'with would you your yes well good able use used using made make need needs needed new next way ways based within without across ' +
+    'information handover handovers progress develop developed developing development feedback discussion discussed consider areas area ' +
+    'case cases patient patients team teams plan plans assessment assessor trainee training clinical summary comments comment reflection ' +
+    'learning practice skills skill management review reviewed action actions agreed further improve improvement strengths strength ' +
+    'tool form forms section filled date event level grade core specialty supervisor supervisors educational doctor doctors nurse nurses ' +
+    'shift shifts night day morning evening weekend ward wards clinic clinics department unit hospital trust service services ' +
+    'safety safe risk risks concern concerns escalation escalate senior juniors junior colleague colleagues staff'
+  ).split(/\s+/),
+);
+// Form and grade abbreviations, never a name on their own.
+const FORM_ABBREVIATIONS = /^(?:HAT|CBD|DOPS|MSF|ACAT|LEADER|DOC|CEX|MINI|ST\d|NHS|GMC|RCPCH|ePortfolio|Kaizen)$/i;
+
 /** Splits names and Location lines from the PDF into the words worth searching for. */
 export function namesToSearchTerms(names: string[]): string[] {
   const terms = new Set<string>();
   for (const n of names) {
     const full = n.replace(/\s+/g, ' ').trim();
-    if (full.length >= 3) terms.add(full);
+    if (full.length >= 3 && !ORDINARY_WORDS.has(full.toLowerCase()) && !FORM_ABBREVIATIONS.test(full)) terms.add(full);
     for (const part of full.split(/[\s,()/]+/)) {
       const p = part.replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, '');
       // Skip titles and short or generic words that would flag everything.
       if (p.length < 3 || /^(?:Dr|Mr|Mrs|Ms|Miss|Prof|the|and|of|NHS|Trust|Hospital|Hospitals|Foundation|University|Children|General|Royal|St|Saint|City|Unit|Ward|Centre|Center)$/i.test(p)) continue;
+      if (ORDINARY_WORDS.has(p.toLowerCase()) || FORM_ABBREVIATIONS.test(p)) continue;
       terms.add(p);
     }
   }
