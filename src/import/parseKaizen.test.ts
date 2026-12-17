@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_NAMES, SAMPLE_PAGES } from '../test/kaizenSample';
-import { looksLikeNameOrPlace, parseKaizen, parseKaizenDate } from './parseKaizen';
+import { looksLikeNameOrPlace, namesFromField, parseKaizen, parseKaizenDate } from './parseKaizen';
 import { itemsToLines } from './pdfText';
 
 describe('Kaizen PDF parser (made-up sample)', () => {
@@ -162,5 +162,21 @@ describe('looksLikeNameOrPlace', () => {
     expect(looksLikeNameOrPlace('Based on progress with the team')).toBe(false);
     expect(looksLikeNameOrPlace('Gave a clear handover.')).toBe(false);
     expect(looksLikeNameOrPlace('12345')).toBe(false);
+  });
+});
+
+describe('namesFromField', () => {
+  it('keeps the first line even with dots, lower case or long trust names', () => {
+    expect(namesFromField('Dr. Z. Quillon')).toContain('Dr. Z. Quillon');
+    expect(namesFromField('Zebedee Quillon.')).toContain('Zebedee Quillon');
+    expect(namesFromField('zebedee quillon')).toContain('zebedee quillon');
+    expect(namesFromField('The Royal Grimbleshire and Upper Wobbleton University Hospitals NHS Foundation Trust')).toHaveLength(1);
+    expect(namesFromField('Elsewhere General Hospital; Ward 9')).toContain('Ward 9');
+    expect(namesFromField('Paediatric unit at Elsewhere General')).toHaveLength(1);
+    expect(namesFromField("Ifor ap Rhydderch, d'Arcy-Plimm")).toContain("d'Arcy-Plimm");
+  });
+  it('drops sentences that ran on after the value', () => {
+    const v = 'Ward 7, Elsewhere General\nPlease describe how the handover went. it was based on progress\nWhy was this chosen?\nGave a clear handover with all the information';
+    expect(namesFromField(v)).toEqual(['Ward 7, Elsewhere General', 'Ward 7', 'Elsewhere General']);
   });
 });

@@ -182,15 +182,30 @@ const ORDINARY_WORDS = new Set(
 const FORM_ABBREVIATIONS = /^(?:HAT|CBD|DOPS|MSF|ACAT|LEADER|DOC|CEX|MINI|ST\d|NHS|GMC|RCPCH|ePortfolio|Kaizen)$/i;
 
 /** Splits names and Location lines from the PDF into the words worth searching for. */
+// Ordinary words that are also real names or surnames. From a name field they are searched
+// for with a capital letter only, so "Day said" is flagged but "on the day" is not.
+const NAME_LIKE_ORDINARY = new Set(['day', 'will', 'good', 'well', 'case', 'nurse', 'hall', 'field', 'shift', 'ward']);
+
+/** Name-like ordinary words from the PDF's name fields, to be matched with their capital. */
+export function capitalisedNameTerms(names: string[]): string[] {
+  const terms = new Set<string>();
+  for (const n of names)
+    for (const part of n.split(/[\s,()/;:]+/)) {
+      const p = part.replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, '');
+      if (NAME_LIKE_ORDINARY.has(p.toLowerCase()) && /^[A-Z]/.test(p)) terms.add(p[0].toUpperCase() + p.slice(1).toLowerCase());
+    }
+  return [...terms];
+}
+
 export function namesToSearchTerms(names: string[]): string[] {
   const terms = new Set<string>();
   for (const n of names) {
     const full = n.replace(/\s+/g, ' ').trim();
     if (full.length >= 3 && !ORDINARY_WORDS.has(full.toLowerCase()) && !FORM_ABBREVIATIONS.test(full)) terms.add(full);
-    for (const part of full.split(/[\s,()/]+/)) {
+    for (const part of full.split(/[\s,()/;:]+/)) {
       const p = part.replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, '');
       // Skip titles and short or generic words that would flag everything.
-      if (p.length < 3 || /^(?:Dr|Mr|Mrs|Ms|Miss|Prof|the|and|of|NHS|Trust|Hospital|Hospitals|Foundation|University|Children|General|Royal|St|Saint|City|Unit|Ward|Centre|Center)$/i.test(p)) continue;
+      if (p.length < 3 || /^(?:Dr|Mr|Mrs|Ms|Miss|Prof|van|von|der|den|del|della|the|and|of|NHS|Trust|Hospital|Hospitals|Foundation|University|Children|General|Royal|St|Saint|City|Unit|Ward|Centre|Center)$/i.test(p)) continue;
       if (ORDINARY_WORDS.has(p.toLowerCase()) || FORM_ABBREVIATIONS.test(p)) continue;
       terms.add(p);
     }
@@ -204,6 +219,7 @@ export function detect(text: string, opts: GuardOptions = {}): Finding[] {
 
   // Layer 1: names and places taken from this PDF.
   found.push(...wordListFindings(text, namesToSearchTerms(opts.knownNames ?? []), 'NAME', 'name or place from this PDF', false));
+  found.push(...wordListFindings(text, capitalisedNameTerms(opts.knownNames ?? []), 'NAME', 'name or place from this PDF', true));
 
   // Layer 2: fixed patterns.
   for (const rule of PATTERNS) {

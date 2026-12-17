@@ -118,3 +118,14 @@ describe('names from the PDF', () => {
     expect(f.filter((x) => x.reason === 'name or place from this PDF')).toEqual([]);
   });
 });
+
+describe('names that are also ordinary words', () => {
+  it('flags them with a capital only', () => {
+    const f = detect('Discussed with Day who agreed. On the day it went well.', { knownNames: ['Amara Day'] });
+    expect(f.filter((x) => x.reason === 'name or place from this PDF').map((x) => x.text)).toEqual(['Day']);
+  });
+  it('still flags the odd parts of a long trust name', () => {
+    const f = detect('Transferred to Grimbleshire for review.', { knownNames: ['The Royal Grimbleshire and Upper Wobbleton University Hospitals NHS Foundation Trust'] });
+    expect(f.map((x) => x.text)).toContain('Grimbleshire');
+  });
+});

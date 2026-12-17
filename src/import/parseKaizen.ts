@@ -64,15 +64,35 @@ const REPORT_HEADER_RE = /^All ePortfolio Report\b/i;
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 // A name or Location field can run on into the next question or a sentence of free text,
-// because the field ends only where the next known label starts. Keep only lines that read
-// like a name or a place: short, and every word capitalised apart from joining words.
-const NAME_JOINERS = /^(?:de|da|di|du|del|der|den|van|von|la|le|bin|binti|al|el|of|and|the|upon|on|in|&)$/i;
-export function looksLikeNameOrPlace(p: string): boolean {
-  if (!p || /^\d+$/.test(p) || p.length > 80) return false;
-  if (/[.!?;:]\s*\S/.test(p) || /[.!?]$/.test(p)) return false;
-  const words = p.split(/\s+/).filter((w) => /[A-Za-z]/.test(w));
-  if (words.length === 0 || words.length > 6) return false;
-  return words.every((w) => NAME_JOINERS.test(w) || /^[^A-Za-z]*[A-Z]/.test(w));
+// because the field ends only where the next known label starts. The field's first line is
+// almost always the real value, so it is trusted unless it reads like a sentence. Later lines
+// are kept only when they are short and every word is capitalised.
+const NAME_JOINERS = /^(?:de|da|di|du|del|della|der|den|van|von|la|le|bin|binti|al|el|ap|ab|of|and|the|upon|on|in|for|at|&)$/i;
+const isCapitalised = (w: string) => /^[^A-Za-z]*(?:[a-z]'|d')?[A-Z]/.test(w);
+export function looksLikeNameOrPlace(p: string, firstLine = false): boolean {
+  const t = p.trim().replace(/[.,]+$/, '');
+  if (!t || /^\d+$/.test(t) || t.length > 160) return false;
+  // A sentence: a question, an exclamation, or a full stop followed by a lower-case word.
+  if (/[?!]/.test(t) || /\.\s+[a-z]/.test(t)) return false;
+  const words = t.split(/[\s;:]+/).filter((w) => /[A-Za-z]/.test(w));
+  if (words.length === 0) return false;
+  if (firstLine) {
+    if (words.length > 14) return false;
+    if (words.length <= 4 && words.every((w) => !/[A-Z]/.test(w))) return true; // "zebedee quillon"
+    return words.filter((w) => !NAME_JOINERS.test(w) && !isCapitalised(w)).length <= 2;
+  }
+  return words.length <= 8 && words.every((w) => NAME_JOINERS.test(w) || isCapitalised(w));
+}
+
+/** The names and places worth keeping from a name or Location field's value. */
+export function namesFromField(value: string): string[] {
+  const out: string[] = [];
+  value.split('\n').forEach((line, i) => {
+    if (!looksLikeNameOrPlace(line, i === 0)) return;
+    const t = line.trim().replace(/[.,]+$/, '');
+    out.push(t, ...t.split(/[,;]/).map((x) => x.trim()).filter((x) => x && x !== t));
+  });
+  return out;
 }
 
 export function parseKaizenDate(text: string): IsoDate | undefined {
@@ -192,7 +212,7 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
         if (gen && !result.generatedOn) result.generatedOn = parseKaizenDate(gen[1]);
         const f = matchField(line);
         if (f?.rule.kind === 'grade') result.grade ??= GRADES.find((x) => new RegExp(`\\b${x}\\b`).test(f.rest));
-        if (f?.rule.kind === 'discard' && f.rest) result.namesForGuard.push(...f.rest.split(',').map((x) => x.trim()).filter(looksLikeNameOrPlace));
+        if (f?.rule.kind === 'discard' && f.rest) result.namesForGuard.push(...namesFromField(f.rest));
       }
     }
   });
@@ -309,10 +329,7 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
         }
         case 'discard':
           // Names and places: only into the guard's in-memory list.
-          for (const part of value.split(/\n|,/)) {
-            const p = part.trim();
-            if (looksLikeNameOrPlace(p)) result.namesForGuard.push(p);
-          }
+          result.namesForGuard.push(...namesFromField(value));
           break;
         case 'freeText':
           if (value) ev.texts.push({ label: rule.label ?? 'Text', raw: value.replace(/\n/g, ' ') });
