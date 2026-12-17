@@ -156,21 +156,60 @@ function wordListFindings(text: string, words: Iterable<string>, kind: FindingKi
   if (!list.length) return out;
   // Longest first, so "St Elsewhere Hospital" wins over "Elsewhere".
   list.sort((a, b) => b.length - a.length);
-  const re = new RegExp(`(?<![\\w'-])(?:${list.map(escapeRe).join('|')})(?![\\w'-])`, caseSensitive ? 'g' : 'gi');
+  const re = new RegExp(`(?<![\\w'-])(?:${list.map(escapeRe).join('|')})(?![\\w-]|['\u2019](?!s\\b))`, caseSensitive ? 'g' : 'gi');
   for (const m of text.matchAll(re)) out.push({ start: m.index!, end: m.index! + m[0].length, text: m[0], kind, reason });
   return out;
 }
 
+// Ordinary English and portfolio words. A name or place field in the PDF can run into the
+// next question or sentence, so its words are only searched for when they are not one of these.
+const ORDINARY_WORDS = new Set(
+  (
+    'a about above after again against all also am an and any are as at be because been before being below between both but by can could ' +
+    'did do does doing done down during each few for from further had has have having he her here hers him his how i if in into is it its ' +
+    'just me more most my no nor not now of off on once only or other our out over own same she should so some such than that the their ' +
+    'them then there these they this those through to too under until up very was we were what when where which while who whom why will ' +
+    'with would you your yes well good able use used using made make need needs needed new next way ways based within without across ' +
+    'information handover handovers progress develop developed developing development feedback discussion discussed consider areas area ' +
+    'case cases patient patients team teams plan plans assessment assessor trainee training clinical summary comments comment reflection ' +
+    'learning practice skills skill management review reviewed action actions agreed further improve improvement strengths strength ' +
+    'tool form forms section filled date event level grade core specialty supervisor supervisors educational doctor doctors nurse nurses ' +
+    'shift shifts night day morning evening weekend ward wards clinic clinics department unit hospital trust service services ' +
+    'safety safe risk risks concern concerns escalation escalate senior juniors junior colleague colleagues staff ' +
+    'paediatric paediatrics paediatrician consultant registrar neonatal emergency setting please describe select comment explain'
+  ).split(/\s+/),
+);
+// Form and grade abbreviations, never a name on their own.
+const FORM_ABBREVIATIONS = /^(?:HAT|CBD|DOPS|MSF|ACAT|LEADER|DOC|CEX|MINI|ST\d|NHS|GMC|RCPCH|ePortfolio|Kaizen)$/i;
+
 /** Splits names and Location lines from the PDF into the words worth searching for. */
+// Ordinary words that are also real names or surnames. From a name field they are searched
+// for with a capital letter only, so "Day said" is flagged but "on the day" is not.
+const NAME_LIKE_ORDINARY = new Set(
+  'day will good well case nurse field shift senior staff night morning evening doctor more young able made'.split(' '),
+);
+
+/** Name-like ordinary words from the PDF's name fields, to be matched with their capital. */
+export function capitalisedNameTerms(names: string[]): string[] {
+  const terms = new Set<string>();
+  for (const n of names)
+    for (const part of n.split(/[\s,()/;:]+/)) {
+      const p = part.replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, '');
+      if (NAME_LIKE_ORDINARY.has(p.toLowerCase()) && /^[A-Z]/.test(p)) terms.add(p[0].toUpperCase() + p.slice(1).toLowerCase());
+    }
+  return [...terms];
+}
+
 export function namesToSearchTerms(names: string[]): string[] {
   const terms = new Set<string>();
   for (const n of names) {
     const full = n.replace(/\s+/g, ' ').trim();
-    if (full.length >= 3) terms.add(full);
-    for (const part of full.split(/[\s,()/]+/)) {
+    if (full.length >= 3 && !ORDINARY_WORDS.has(full.toLowerCase()) && !FORM_ABBREVIATIONS.test(full)) terms.add(full);
+    for (const part of full.split(/[\s,()/;:]+/)) {
       const p = part.replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, '');
       // Skip titles and short or generic words that would flag everything.
-      if (p.length < 3 || /^(?:Dr|Mr|Mrs|Ms|Miss|Prof|the|and|of|NHS|Trust|Hospital|Hospitals|Foundation|University|Children|General|Royal|St|Saint|City|Unit|Ward|Centre|Center)$/i.test(p)) continue;
+      if (p.length < 3 || /^(?:Dr|Mr|Mrs|Ms|Miss|Prof|van|von|der|den|del|della|the|and|of|NHS|Trust|Hospital|Hospitals|Foundation|University|Children|General|Royal|St|Saint|City|Unit|Ward|Centre|Center)$/i.test(p)) continue;
+      if (ORDINARY_WORDS.has(p.toLowerCase()) || FORM_ABBREVIATIONS.test(p)) continue;
       terms.add(p);
     }
   }
@@ -183,6 +222,7 @@ export function detect(text: string, opts: GuardOptions = {}): Finding[] {
 
   // Layer 1: names and places taken from this PDF.
   found.push(...wordListFindings(text, namesToSearchTerms(opts.knownNames ?? []), 'NAME', 'name or place from this PDF', false));
+  found.push(...wordListFindings(text, capitalisedNameTerms(opts.knownNames ?? []), 'NAME', 'name or place from this PDF', true));
 
   // Layer 2: fixed patterns.
   for (const rule of PATTERNS) {

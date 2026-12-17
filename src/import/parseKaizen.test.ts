@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_NAMES, SAMPLE_PAGES } from '../test/kaizenSample';
-import { parseKaizen, parseKaizenDate } from './parseKaizen';
+import { looksLikeNameOrPlace, namesFromField, parseKaizen, parseKaizenDate } from './parseKaizen';
 import { itemsToLines } from './pdfText';
 
 describe('Kaizen PDF parser (made-up sample)', () => {
@@ -152,3 +152,40 @@ describe('single-form exports', () => {
   });
 });
 
+
+describe('looksLikeNameOrPlace', () => {
+  it('keeps names and places, not sentences', () => {
+    expect(looksLikeNameOrPlace('Dr Zebedee Quillon')).toBe(true);
+    expect(looksLikeNameOrPlace('Ward 7, Elsewhere General')).toBe(true);
+    expect(looksLikeNameOrPlace('Ludwig van Ottoline')).toBe(true);
+    expect(looksLikeNameOrPlace('For more information on handover, see the guide')).toBe(false);
+    expect(looksLikeNameOrPlace('Based on progress with the team')).toBe(false);
+    expect(looksLikeNameOrPlace('Gave a clear handover.')).toBe(false);
+    expect(looksLikeNameOrPlace('12345')).toBe(false);
+  });
+});
+
+describe('namesFromField', () => {
+  it('keeps the first line even with dots, lower case or long trust names', () => {
+    expect(namesFromField('Dr. Z. Quillon')).toContain('Dr. Z. Quillon');
+    expect(namesFromField('Zebedee Quillon.')).toContain('Zebedee Quillon');
+    expect(namesFromField('zebedee quillon')).toContain('zebedee quillon');
+    expect(namesFromField('The Royal Grimbleshire and Upper Wobbleton University Hospitals NHS Foundation Trust')).toHaveLength(1);
+    expect(namesFromField('Elsewhere General Hospital; Ward 9')).toContain('Ward 9');
+    expect(namesFromField('Paediatric unit at Elsewhere General')).toHaveLength(1);
+    expect(namesFromField("Ifor ap Rhydderch, d'Arcy-Plimm")).toContain("d'Arcy-Plimm");
+  });
+  it('drops sentences that ran on after the value', () => {
+    const v = 'Ward 7, Elsewhere General\nPlease describe how the handover went. it was based on progress\nWhy was this chosen?\nGave a clear handover with all the information';
+    expect(namesFromField(v)).toEqual(['Ward 7, Elsewhere General', 'Ward 7', 'Elsewhere General']);
+  });
+});
+
+describe('form questions in a name field', () => {
+  it('are not taken as names', () => {
+    expect(namesFromField('Please describe the setting')).toEqual([]);
+    expect(namesFromField('Describe the handover')).toEqual([]);
+    expect(namesFromField('Comment on setting')).toEqual([]);
+    expect(namesFromField('Setting of the handover:')).toEqual([]);
+  });
+});

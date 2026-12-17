@@ -1,6 +1,6 @@
 // Made-up text only.
 import { describe, expect, it } from 'vitest';
-import { applyDecisions, detect, isValidNhsNumber, Placeholders } from './guard';
+import { applyDecisions, detect, isValidNhsNumber, namesToSearchTerms, Placeholders } from './guard';
 
 const kinds = (t: string, o = {}) => detect(t, o).map((f) => f.reason);
 
@@ -103,5 +103,36 @@ describe('de-identification guard', () => {
     for (const t of ['She was born on 3 May 2025.', 'Born 03/05/2025 at term.', 'born 12th March', 'DOB: 01.02.2024']) {
       expect(detect(t).map((f) => f.reason), t).toContain('date of birth');
     }
+  });
+});
+
+describe('names from the PDF', () => {
+  it('does not search for ordinary words that ran into a name field', () => {
+    const terms = namesToSearchTerms(['Zebedee Quillon', 'Handover Assessment Tool (HAT)', 'For more information', 'which', 'with']);
+    expect(terms).toContain('Zebedee');
+    expect(terms).toContain('Quillon');
+    for (const w of ['Handover', 'HAT', 'For', 'more', 'information', 'which', 'with']) expect(terms).not.toContain(w);
+    const f = detect('Good handover with all the information, which helped me develop more based on progress.', {
+      knownNames: ['Zebedee Quillon', 'Handover Assessment Tool (HAT)', 'For more information'],
+    });
+    expect(f.filter((x) => x.reason === 'name or place from this PDF')).toEqual([]);
+  });
+});
+
+describe('names that are also ordinary words', () => {
+  it('flags them with a capital only', () => {
+    const f = detect('Discussed with Day who agreed. On the day it went well.', { knownNames: ['Amara Day'] });
+    expect(f.filter((x) => x.reason === 'name or place from this PDF').map((x) => x.text)).toEqual(['Day']);
+  });
+  it('still flags the odd parts of a long trust name', () => {
+    const f = detect('Transferred to Grimbleshire for review.', { knownNames: ['The Royal Grimbleshire and Upper Wobbleton University Hospitals NHS Foundation Trust'] });
+    expect(f.map((x) => x.text)).toContain('Grimbleshire');
+  });
+});
+
+describe('possessives and surnames that are ordinary words', () => {
+  it('flags Quillon\'s and Senior said', () => {
+    const f = detect("Quillon's plan was clear. Senior said yes. A senior reviewed it.", { knownNames: ['Zebedee Quillon', 'Amara Senior'] });
+    expect(f.filter((x) => x.reason === 'name or place from this PDF').map((x) => x.text)).toEqual(['Quillon', 'Senior']);
   });
 });
