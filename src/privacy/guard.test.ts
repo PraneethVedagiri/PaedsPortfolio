@@ -129,3 +129,10 @@ describe('names that are also ordinary words', () => {
     expect(f.map((x) => x.text)).toContain('Grimbleshire');
   });
 });
+
+describe('possessives and surnames that are ordinary words', () => {
+  it('flags Quillon\'s and Senior said', () => {
+    const f = detect("Quillon's plan was clear. Senior said yes. A senior reviewed it.", { knownNames: ['Zebedee Quillon', 'Amara Senior'] });
+    expect(f.filter((x) => x.reason === 'name or place from this PDF').map((x) => x.text)).toEqual(['Quillon', 'Senior']);
+  });
+});

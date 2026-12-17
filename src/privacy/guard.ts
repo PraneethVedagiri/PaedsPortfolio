@@ -156,7 +156,7 @@ function wordListFindings(text: string, words: Iterable<string>, kind: FindingKi
   if (!list.length) return out;
   // Longest first, so "St Elsewhere Hospital" wins over "Elsewhere".
   list.sort((a, b) => b.length - a.length);
-  const re = new RegExp(`(?<![\\w'-])(?:${list.map(escapeRe).join('|')})(?![\\w'-])`, caseSensitive ? 'g' : 'gi');
+  const re = new RegExp(`(?<![\\w'-])(?:${list.map(escapeRe).join('|')})(?![\\w-]|['\u2019](?!s\\b))`, caseSensitive ? 'g' : 'gi');
   for (const m of text.matchAll(re)) out.push({ start: m.index!, end: m.index! + m[0].length, text: m[0], kind, reason });
   return out;
 }
@@ -175,7 +175,8 @@ const ORDINARY_WORDS = new Set(
     'learning practice skills skill management review reviewed action actions agreed further improve improvement strengths strength ' +
     'tool form forms section filled date event level grade core specialty supervisor supervisors educational doctor doctors nurse nurses ' +
     'shift shifts night day morning evening weekend ward wards clinic clinics department unit hospital trust service services ' +
-    'safety safe risk risks concern concerns escalation escalate senior juniors junior colleague colleagues staff'
+    'safety safe risk risks concern concerns escalation escalate senior juniors junior colleague colleagues staff ' +
+    'paediatric paediatrics paediatrician consultant registrar neonatal emergency setting please describe select comment explain'
   ).split(/\s+/),
 );
 // Form and grade abbreviations, never a name on their own.
@@ -184,7 +185,9 @@ const FORM_ABBREVIATIONS = /^(?:HAT|CBD|DOPS|MSF|ACAT|LEADER|DOC|CEX|MINI|ST\d|N
 /** Splits names and Location lines from the PDF into the words worth searching for. */
 // Ordinary words that are also real names or surnames. From a name field they are searched
 // for with a capital letter only, so "Day said" is flagged but "on the day" is not.
-const NAME_LIKE_ORDINARY = new Set(['day', 'will', 'good', 'well', 'case', 'nurse', 'hall', 'field', 'shift', 'ward']);
+const NAME_LIKE_ORDINARY = new Set(
+  'day will good well case nurse field shift senior staff night morning evening doctor more young able made'.split(' '),
+);
 
 /** Name-like ordinary words from the PDF's name fields, to be matched with their capital. */
 export function capitalisedNameTerms(names: string[]): string[] {

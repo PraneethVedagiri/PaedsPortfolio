@@ -180,3 +180,12 @@ describe('namesFromField', () => {
     expect(namesFromField(v)).toEqual(['Ward 7, Elsewhere General', 'Ward 7', 'Elsewhere General']);
   });
 });
+
+describe('form questions in a name field', () => {
+  it('are not taken as names', () => {
+    expect(namesFromField('Please describe the setting')).toEqual([]);
+    expect(namesFromField('Describe the handover')).toEqual([]);
+    expect(namesFromField('Comment on setting')).toEqual([]);
+    expect(namesFromField('Setting of the handover:')).toEqual([]);
+  });
+});

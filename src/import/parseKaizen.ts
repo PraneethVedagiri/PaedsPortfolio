@@ -74,6 +74,8 @@ export function looksLikeNameOrPlace(p: string, firstLine = false): boolean {
   if (!t || /^\d+$/.test(t) || t.length > 160) return false;
   // A sentence: a question, an exclamation, or a full stop followed by a lower-case word.
   if (/[?!]/.test(t) || /\.\s+[a-z]/.test(t)) return false;
+  // A form question or instruction rather than a value.
+  if (/:\s*$/.test(p.trim()) || /^(?:Please|Describe|Comment|Select|Explain|Rate|What|How|Why|Give|List|Outline)\b/i.test(t)) return false;
   const words = t.split(/[\s;:]+/).filter((w) => /[A-Za-z]/.test(w));
   if (words.length === 0) return false;
   if (firstLine) {
