@@ -1,5 +1,6 @@
 import type { Grade } from '../domain/types';
 import { CORE_SYLLABUS_2023_V2 } from './syllabus-core-2023-v2';
+import { CORE_ILLUSTRATION_KCS, SPECIALTY_ILLUSTRATION_KCS } from './syllabus-illustration-map';
 import { CORE_ILLUSTRATIONS, SPECIALTY_ILLUSTRATIONS } from './syllabus-illustrations';
 import { GENERIC_SPECIALTY_SYLLABUS_V3 } from './syllabus-specialty-generic-v3';
 import type { GradeTarget, Requirement, Rulebook, Source } from './types';
@@ -353,9 +354,17 @@ export const RULEBOOK_2026_27: Rulebook = {
     'RCPCH Progress+ requirements, checked against the Assessment Strategy v2 tables (pages 6 and 7). Rules that are still unclear are marked Uncertain one by one.',
   sources: Object.values(SOURCES),
   requirements,
-  domains: CORE_SYLLABUS_2023_V2.map((d) => ({ ...d, illustrations: CORE_ILLUSTRATIONS[d.number] ?? [] })),
+  domains: CORE_SYLLABUS_2023_V2.map((d) => ({
+    ...d,
+    illustrations: CORE_ILLUSTRATIONS[d.number] ?? [],
+    illustrationKcs: CORE_ILLUSTRATION_KCS[d.number],
+  })),
   domainsSource: SOURCES.coreSyllabus,
-  specialtyDomains: GENERIC_SPECIALTY_SYLLABUS_V3.map((d) => ({ ...d, illustrations: SPECIALTY_ILLUSTRATIONS[d.number] ?? [] })),
+  specialtyDomains: GENERIC_SPECIALTY_SYLLABUS_V3.map((d) => ({
+    ...d,
+    illustrations: SPECIALTY_ILLUSTRATIONS[d.number] ?? [],
+    illustrationKcs: SPECIALTY_ILLUSTRATION_KCS[d.number],
+  })),
   specialtySource: SOURCES.specialtySyllabus,
   subCapabilities: {
     'DO3 CLO3 KC3': {
