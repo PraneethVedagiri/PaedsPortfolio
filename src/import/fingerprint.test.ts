@@ -38,8 +38,22 @@ describe('entry fingerprints', () => {
     const b = { ...a, capabilityCodes: ['G4'] };
     expect(await strength(a, b)).toBe('weak');
   });
+  it('only say maybe when two stock fields match but the short case summary differs', async () => {
+    const STOCK2 = 'Please continue to reflect on similar cases and discuss at your next supervision meeting.';
+    const a = { ...base, texts: [{ label: 'Case summary', raw: 'Croup in a toddler' }, base.texts[1], { label: 'Agreed learning objectives', raw: STOCK2 }] };
+    const b = { ...a, texts: [{ label: 'Case summary', raw: 'Bronchiolitis, day 3' }, base.texts[1], a.texts[2]] };
+    expect(await strength(a, b)).toBe('maybe');
+  });
+  it('only say maybe for the same type, date and capabilities with different text', async () => {
+    const b = { ...base, texts: [{ label: 'Case summary', raw: 'Made-up case: an infant with a fever, assessed in the emergency department and discharged.' }] };
+    expect(await strength(base, b)).toBe('maybe');
+  });
+  it('are sure from the key alone for an entry with no free text', async () => {
+    const a = { ...base, texts: [] };
+    expect(await strength(a, a)).toBe('sure');
+  });
   it('keep only one-way fingerprints, never the text', async () => {
-    for (const x of await entryPrints(base)) expect(x).toMatch(/^[kdtu]:[0-9a-f]{64}$/);
+    for (const x of await entryPrints(base)) expect(x).toMatch(/^[akdtu]:[0-9a-f]{64}$/);
     expect(normaliseForPrint('A, b\nC')).toBe('a b c');
   });
 });

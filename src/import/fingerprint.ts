@@ -30,17 +30,26 @@ type PrintSource = Pick<ParsedEvent, 'title' | 'type' | 'date' | 'capabilityCode
 
 /**
  * The entry's fingerprints:
+ * - a: the whole of its free text, with its type and date. The same entry for certain, even if
+ *   capabilities were linked later or it came from a single-form download instead of the report.
  * - k: its type, date, capabilities and procedure (the import key), when type and date are known;
- * - d: each free-text field with its type, label and date;
+ *   the only strong fingerprint of an entry with no free text.
+ * - d: each free-text field of 40+ characters with its type, label and date;
  * - t: each long free-text field with its label, for a copy whose type or date could not be read;
  * - u: the whole entry as read (title, type, date and every field), the only fingerprint an entry
  *   with no type, date or text has. Weak, so only used to keep a left-out entry hidden.
  */
 export async function entryPrints(ev: PrintSource): Promise<string[]> {
   const out = new Set<string>();
-  if (ev.type && ev.date) out.add(`k:${await sha256(importKey(ev))}`);
-  for (const t of ev.texts) {
-    if (PICK_LIST_LABELS.has(t.label)) continue;
+  const free = ev.texts.filter((t) => !PICK_LIST_LABELS.has(t.label) && normaliseForPrint(t.raw));
+  if (ev.type && ev.date) {
+    out.add(`k:${await sha256(importKey(ev))}`);
+    if (free.length) {
+      const all = free.map((t) => `${t.label}|${normaliseForPrint(t.raw)}`).sort().join('||');
+      out.add(`a:${await sha256(`${ev.type}|${ev.date}|${all}`)}`);
+    }
+  }
+  for (const t of free) {
     const n = normaliseForPrint(t.raw);
     if (n.length < MIN_FIELD) continue;
     if (ev.type && ev.date) out.add(`d:${await sha256(`${ev.type}|${ev.date}|${t.label}|${n}`)}`);
@@ -53,17 +62,18 @@ export async function entryPrints(ev: PrintSource): Promise<string[]> {
 
 /**
  * How sure it is that an entry with these prints is one already in `known`.
- * - 'sure': the import key matches; or every text field of the entry matches the same type and
- *   date, with at least two such fields or one long one, so capabilities linked later don't matter.
- * - 'maybe': some text matches, but not all of it: the trainee should look.
+ * - 'sure': all of its free text matches with the same type and date; or, for an entry with no
+ *   free text, the import key matches.
+ * - 'maybe': the import key or some of the text matches, but not all of it: the trainee should
+ *   look. Two Mini-CEX on one day linked to the same capability land here, not hidden.
  * - 'weak': only the whole-entry print matches (entries with no type, date or text).
  */
 export function matchStrength(prints: string[], known: Set<string>): 'sure' | 'maybe' | 'weak' | undefined {
-  if (prints.some((p) => p.startsWith('k:') && known.has(p))) return 'sure';
-  const d = prints.filter((p) => p.startsWith('d:'));
-  const t = prints.filter((p) => p.startsWith('t:'));
-  if (d.length && d.every((p) => known.has(p)) && (d.length >= 2 || t.some((p) => known.has(p)))) return 'sure';
-  if (d.some((p) => known.has(p)) || t.some((p) => known.has(p))) return 'maybe';
-  if (prints.some((p) => p.startsWith('u:') && known.has(p))) return 'weak';
+  const has = (kind: string) => prints.some((p) => p.startsWith(kind) && known.has(p));
+  const hasText = prints.some((p) => p.startsWith('a:'));
+  if (has('a:')) return 'sure';
+  if (!hasText && has('k:')) return 'sure';
+  if (has('k:') || has('d:') || has('t:')) return 'maybe';
+  if (has('u:')) return 'weak';
   return undefined;
 }

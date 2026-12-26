@@ -107,7 +107,9 @@ function buildItems(
     // Losing evidence is worse than a duplicate: an entry is only hidden as a duplicate on strong
     // evidence (see import/fingerprint.ts). A weaker match is shown unticked, and can be ticked.
     const k = parsed.type && parsed.date ? importKey(parsed) : undefined;
-    const saved = k && known.keys.has(k) ? 'sure' : matchStrength(p, known.prints);
+    // An entry imported before fingerprints were kept is only known by its key, which two
+    // different entries can share, so it counts as a possible match.
+    const saved = matchStrength(p, known.prints) ?? (k && known.keys.has(k) ? 'maybe' : undefined);
     const earlier = matchStrength(p, inBatch);
     const leftOut = matchStrength(p, known.leftOut);
     const dup: Item['duplicate'] =
@@ -716,11 +718,11 @@ function ReviewRow({
           type="checkbox"
           className="row-tick"
           checked={item.include}
-          // Already in the portfolio or in an earlier file: never imported twice.
-          disabled={item.duplicate === 'saved' || item.duplicate === 'batch'}
+          // Already in the portfolio: never imported twice.
+          disabled={item.duplicate === 'saved'}
           aria-label={`Import ${typeLabel}, ${dateLabel}`}
           // Left out last time: ticking it brings it back into this import.
-          onChange={(e) => onChange(e.target.checked && item.duplicate === 'seen' ? { include: true, duplicate: undefined } : { include: e.target.checked })}
+          onChange={(e) => onChange(e.target.checked && item.duplicate ? { include: true, duplicate: undefined } : { include: e.target.checked })}
         />
         <h4 className="row-title">
           <button
