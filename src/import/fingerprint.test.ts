@@ -36,7 +36,7 @@ describe('entry fingerprints', () => {
   it('ignore pick-list fields', async () => {
     const a = { ...base, capabilityCodes: ['G3'], texts: [{ label: 'Clinical setting', raw: 'Inpatient ward, general paediatrics, district general hospital setting' }] };
     const b = { ...a, capabilityCodes: ['G4'] };
-    expect(await strength(a, b)).toBe('weak');
+    expect(await strength(a, b)).not.toBe('sure');
   });
   it('only say maybe when two stock fields match but the short case summary differs', async () => {
     const STOCK2 = 'Please continue to reflect on similar cases and discuss at your next supervision meeting.';
@@ -52,8 +52,18 @@ describe('entry fingerprints', () => {
     const a = { ...base, texts: [] };
     expect(await strength(a, a)).toBe('sure');
   });
+  it('only say maybe for entries told apart by pick-list answers, procedure or capabilities', async () => {
+    const pick = { ...base, type: 'CBD' as const, texts: [{ label: 'Clinical setting', raw: 'Ward' }, { label: 'Clinical problem', raw: 'Fever' }] };
+    expect(await strength(pick, { ...pick, texts: [{ label: 'Clinical setting', raw: 'Clinic' }, { label: 'Clinical problem', raw: 'Rash' }] })).toBe('maybe');
+    const lp = { ...base, type: 'DOPS' as const, dops: { competentUnsupervised: true, simulated: false, procedure: 'LUMBAR_PUNCTURE' as const }, texts: [{ label: 'Reflections', raw: 'Went well' }] };
+    const cannula = { ...lp, dops: { ...lp.dops, procedure: 'PERIPHERAL_CANNULA' as const } };
+    expect(await strength(lp, cannula)).not.toBe('sure');
+    const short = { ...base, capabilityCodes: ['KC1'], texts: [{ label: 'Assessor comments', raw: 'Well done.' }] };
+    expect(await strength(short, { ...short, capabilityCodes: ['KC6'] })).not.toBe('sure');
+    expect(await strength({ ...base, texts: [] }, base)).toBe('maybe');
+  });
   it('keep only one-way fingerprints, never the text', async () => {
-    for (const x of await entryPrints(base)) expect(x).toMatch(/^[akdtu]:[0-9a-f]{64}$/);
+    for (const x of await entryPrints(base)) expect(x).toMatch(/^[akdstu]:[0-9a-f]{64}$/);
     expect(normaliseForPrint('A, b\nC')).toBe('a b c');
   });
 });

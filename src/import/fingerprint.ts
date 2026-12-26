@@ -29,25 +29,28 @@ const LONG_FIELD = 120;
 type PrintSource = Pick<ParsedEvent, 'title' | 'type' | 'date' | 'capabilityCodes' | 'dops' | 'texts'>;
 
 /**
- * The entry's fingerprints:
- * - a: the whole of its free text, with its type and date. The same entry for certain, even if
- *   capabilities were linked later or it came from a single-form download instead of the report.
- * - k: its type, date, capabilities and procedure (the import key), when type and date are known;
- *   the only strong fingerprint of an entry with no free text.
+ * The entry's fingerprints. Only `a:` and `s:` say "the same entry" for certain:
+ * - a: for an entry with at least 40 characters of free text: its type, date, procedure,
+ *   pick-list answers and all its free text. Capabilities are left out, so linking more later
+ *   still matches, as does a single-form download of an entry from the full report.
+ * - s: for an entry with little or no free text: the same plus its capabilities.
+ * - k: the import key (type, date, capabilities, procedure). Two entries can share it.
  * - d: each free-text field of 40+ characters with its type, label and date;
  * - t: each long free-text field with its label, for a copy whose type or date could not be read;
  * - u: the whole entry as read (title, type, date and every field), the only fingerprint an entry
- *   with no type, date or text has. Weak, so only used to keep a left-out entry hidden.
+ *   with no type or date has. Weak, so only used to keep a left-out entry hidden.
  */
 export async function entryPrints(ev: PrintSource): Promise<string[]> {
   const out = new Set<string>();
   const free = ev.texts.filter((t) => !PICK_LIST_LABELS.has(t.label) && normaliseForPrint(t.raw));
+  const picks = ev.texts.filter((t) => PICK_LIST_LABELS.has(t.label));
   if (ev.type && ev.date) {
     out.add(`k:${await sha256(importKey(ev))}`);
-    if (free.length) {
-      const all = free.map((t) => `${t.label}|${normaliseForPrint(t.raw)}`).sort().join('||');
-      out.add(`a:${await sha256(`${ev.type}|${ev.date}|${all}`)}`);
-    }
+    const fields = (xs: typeof ev.texts) => xs.map((t) => `${t.label}|${normaliseForPrint(t.raw)}`).sort().join('||');
+    const freeLength = free.reduce((n, t) => n + normaliseForPrint(t.raw).length, 0);
+    const whole = `${ev.type}|${ev.date}|${ev.dops?.procedure ?? ''}|${fields(picks)}|${fields(free)}`;
+    if (freeLength >= MIN_FIELD) out.add(`a:${await sha256(whole)}`);
+    else out.add(`s:${await sha256(`${whole}|${[...ev.capabilityCodes].sort().join(',')}`)}`);
   }
   for (const t of free) {
     const n = normaliseForPrint(t.raw);
@@ -55,24 +58,21 @@ export async function entryPrints(ev: PrintSource): Promise<string[]> {
     if (ev.type && ev.date) out.add(`d:${await sha256(`${ev.type}|${ev.date}|${t.label}|${n}`)}`);
     if (n.length >= LONG_FIELD) out.add(`t:${await sha256(`${t.label}|${n}`)}`);
   }
-  const whole = [ev.title, ev.type ?? '', ev.date ?? '', ...ev.texts.map((t) => `${t.label}|${t.raw}`)].map(normaliseForPrint).join('|');
+  const whole = [ev.title, ev.type ?? '', ev.date ?? '', ...ev.capabilityCodes, ...ev.texts.map((t) => `${t.label}|${t.raw}`)].map(normaliseForPrint).join('|');
   out.add(`u:${await sha256(whole)}`);
   return [...out];
 }
 
 /**
  * How sure it is that an entry with these prints is one already in `known`.
- * - 'sure': all of its free text matches with the same type and date; or, for an entry with no
- *   free text, the import key matches.
+ * - 'sure': its `a:` or `s:` fingerprint matches (see above).
  * - 'maybe': the import key or some of the text matches, but not all of it: the trainee should
  *   look. Two Mini-CEX on one day linked to the same capability land here, not hidden.
- * - 'weak': only the whole-entry print matches (entries with no type, date or text).
+ * - 'weak': only the whole-entry print matches (entries with no type or date).
  */
 export function matchStrength(prints: string[], known: Set<string>): 'sure' | 'maybe' | 'weak' | undefined {
   const has = (kind: string) => prints.some((p) => p.startsWith(kind) && known.has(p));
-  const hasText = prints.some((p) => p.startsWith('a:'));
-  if (has('a:')) return 'sure';
-  if (!hasText && has('k:')) return 'sure';
+  if (has('a:') || has('s:')) return 'sure';
   if (has('k:') || has('d:') || has('t:')) return 'maybe';
   if (has('u:')) return 'weak';
   return undefined;
