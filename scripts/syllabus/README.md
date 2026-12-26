@@ -27,5 +27,12 @@ python3 scripts/syllabus/illustrations.py spec.txt > spec-illustrations.json
 python3 scripts/syllabus/gen_illustrations.py core-illustrations.json spec-illustrations.json > src/rules/syllabus-illustrations.ts
 ```
 
+`src/rules/syllabus-illustration-map.ts` says which key capabilities each Illustration reflects,
+so "View examples" shows only the cases that fit that capability. RCPCH does not give this
+mapping, so it was made by an AI review of the RCPCH syllabus text alone (Illustrations against
+the key capability wording); no trainee or portfolio data was used, and the app does not call
+any AI. If the Illustrations change, review the map again: `npm test` fails when its shape no
+longer matches.
+
 Expected counts (`npm test` checks): core 6, 11, 9, 18, 11, 8, 6, 7, 14, 9, 10 (109);
 specialty 7, 8, 6, 6, 8, 5, 5, 5, 8, 8, 7 (73).

@@ -75,6 +75,8 @@ export interface SyllabusDomain {
   keyCapabilities: KeyCapability[];
   /** RCPCH Illustrations: example scenarios for the whole learning outcome. */
   illustrations?: string[];
+  /** For each Illustration, in the same order, the KC numbers it reflects (closest first). */
+  illustrationKcs?: number[][];
 }
 
 /** Kaizen splits some capabilities into numbered parts, e.g. KC3.3 for lumbar puncture. */
