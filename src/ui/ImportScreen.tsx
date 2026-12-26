@@ -12,7 +12,7 @@ import {
 } from '../domain/types';
 import { importKey, parseKaizen, type ParsedEvent, type ParseResult } from '../import/parseKaizen';
 import { readPdfLines } from '../import/pdfText';
-import { entryPrints } from '../import/fingerprint';
+import { entryPrints, matchStrength } from '../import/fingerprint';
 import { applyDecisions, detect, Placeholders, type Decision, type Finding } from '../privacy/guard';
 import { newId, nowStamp } from '../storage/storage';
 import { Icon } from './Icon';
@@ -104,19 +104,23 @@ function buildItems(
 ): Item[] {
   return result.events.map((parsed, n) => {
     const p = prints[n];
-    // An entry is matched by its import key or by any fingerprint (see import/fingerprint.ts).
+    // Losing evidence is worse than a duplicate: an entry is only hidden as a duplicate on strong
+    // evidence (see import/fingerprint.ts). A weaker match is shown unticked, and can be ticked.
     const k = parsed.type && parsed.date ? importKey(parsed) : undefined;
+    const saved = k && known.keys.has(k) ? 'sure' : matchStrength(p, known.prints);
+    const earlier = matchStrength(p, inBatch);
+    const leftOut = matchStrength(p, known.leftOut);
     const dup: Item['duplicate'] =
-      (k && known.keys.has(k)) || p.some((x) => !x.startsWith('u:') && known.prints.has(x))
+      saved === 'sure'
         ? 'saved'
-        : (k && inBatch.has(k)) || p.some((x) => inBatch.has(x))
+        : earlier === 'sure'
           ? 'batch'
-          : p.some((x) => known.leftOut.has(x)) || (!k && importedBefore)
+          : leftOut === 'sure' || leftOut === 'weak' || (!k && importedBefore && !saved && !earlier)
             ? 'seen'
             : undefined;
-    if (k) inBatch.add(k);
     p.forEach((x) => inBatch.add(x));
-    const maybeHave = !dup && !!k && known.typeDates.has(`${parsed.type}|${parsed.date}`);
+    const maybeHave =
+      !dup && (saved === 'maybe' || earlier === 'maybe' || (!!k && known.typeDates.has(`${parsed.type}|${parsed.date}`)));
     const strict = strictFor(parsed.type);
     return {
       parsed,
@@ -234,7 +238,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       for (const r of reads) {
         if (r.parsed.generatedOn && (!batch.generatedOn || r.parsed.generatedOn > batch.generatedOn)) batch.generatedOn = r.parsed.generatedOn;
       }
-      const inBatch = new Set(items.flatMap((x) => [importKey({ ...x.parsed, type: x.type, date: x.date }), ...x.prints]));
+      const inBatch = new Set(items.flatMap((x) => x.prints));
       const allow = settings?.guardAllowList ?? [];
       const added: Item[] = [];
       for (const r of reads) added.push(...buildItems(r.parsed, r.prints, r.name, r.fileNo, known, inBatch, batch.namesForGuard, allow, r.before));
@@ -255,14 +259,17 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       });
       setItems((xs) => [...xs.map(recheck), ...added]);
       const fresh = added.filter((x) => !x.duplicate).length;
-      const dupes = added.length - fresh;
+      const have = added.filter((x) => x.duplicate === 'saved').length;
+      const twice = added.filter((x) => x.duplicate === 'batch').length;
+      const leftBefore = added.filter((x) => x.duplicate === 'seen').length;
+      const which = reads.length === 1 ? 'this file' : `these ${reads.length} files`;
       setStatus(
         [
-          fresh
-            ? `Read ${reads.length} ${reads.length === 1 ? 'file' : 'files'} on this device.`
-            : `Nothing new in ${reads.length === 1 ? 'this file' : `these ${reads.length} files`}: you already have everything in ${reads.length === 1 ? 'it' : 'them'}.`,
-          dupes ? `${dupes} ${dupes === 1 ? 'entry you already have is' : 'entries you already have are'} hidden.` : '',
-
+          fresh ? `Read ${reads.length} ${reads.length === 1 ? 'file' : 'files'} on this device.` : `Nothing new in ${which}.`,
+          have ? `${have} ${have === 1 ? 'entry is' : 'entries are'} already in your portfolio.` : '',
+          twice ? `${twice} ${twice === 1 ? 'entry appears' : 'entries appear'} twice in this import.` : '',
+          leftBefore ? `${leftBefore} ${leftBefore === 1 ? 'entry was' : 'entries were'} left out last time.` : '',
+          have + twice + leftBefore ? `${have + twice + leftBefore === 1 ? 'It is' : 'They are'} hidden.` : '',
           ...notes,
         ]
           .filter(Boolean)
@@ -656,7 +663,7 @@ function rowSummary(item: Item): string {
 /** The status chip on a row: what the entry still needs, or why it is not being imported. */
 function statusChip(item: Item): { text: string; cls: string } {
   if (item.duplicate === 'saved') return { text: 'Already imported', cls: 'muted' };
-  if (item.duplicate === 'batch') return { text: 'In an earlier file', cls: 'muted' };
+  if (item.duplicate === 'batch') return { text: 'Also earlier in this import', cls: 'muted' };
   if (item.duplicate === 'seen') return { text: 'Left out last time', cls: 'muted' };
   if (!item.include && item.maybeHave) return { text: 'You may have this already', cls: 'muted' };
   if (!item.include) return { text: 'Not importing', cls: 'muted' };
