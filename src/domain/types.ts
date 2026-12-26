@@ -111,6 +111,9 @@ export interface EvidenceEvent extends BaseRecord {
   origin?: 'manual' | 'pdf';
   /** Fingerprint of an imported entry, so uploading a newer PDF does not duplicate it. */
   importKey?: string;
+  /** One-way fingerprints of the entry as it was in the PDF (see import/fingerprint.ts), so it is
+   * recognised in a later PDF even after its type or date was changed here. No content. */
+  importPrints?: string[];
   /** Free-text fields from the PDF, redacted by the guard. Never sent anywhere. */
   texts?: EventText[];
 }
@@ -179,6 +182,8 @@ export interface Settings extends BaseRecord {
   lastImport?: { generatedOn?: IsoDate; importedAt: string; events: number };
   /** SHA-256 fingerprints of PDFs already imported, so the same file is recognised. No content. */
   importedFiles?: { hash: string; importedAt: string }[];
+  /** Fingerprints of entries the trainee chose not to import, so they stay hidden next time. No content. */
+  leftOutPrints?: string[];
   /** When a backup was last downloaded, for the backup reminder. */
   lastBackupAt?: string;
   /** Words the trainee marked "Not identifying", so the guard does not flag them again. */
