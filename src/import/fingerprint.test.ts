@@ -62,6 +62,12 @@ describe('entry fingerprints', () => {
     expect(await strength(short, { ...short, capabilityCodes: ['KC6'] })).not.toBe('sure');
     expect(await strength({ ...base, texts: [] }, base)).toBe('maybe');
   });
+  it('only say maybe for a stock comment alone, or a different DOPS answer', async () => {
+    const stock = { ...base, capabilityCodes: ['KC2'], texts: [{ label: 'Assessor comments', raw: 'Good assessment of the child today, well done, keep it up.' }] };
+    expect(await strength(stock, { ...stock, capabilityCodes: ['KC3'] })).not.toBe('sure');
+    const dops = { ...base, type: 'DOPS' as const, texts: [], dops: { competentUnsupervised: true, simulated: false, procedure: 'LUMBAR_PUNCTURE' as const } };
+    expect(await strength(dops, { ...dops, dops: { ...dops.dops, competentUnsupervised: false } })).not.toBe('sure');
+  });
   it('keep only one-way fingerprints, never the text', async () => {
     for (const x of await entryPrints(base)) expect(x).toMatch(/^[akdstu]:[0-9a-f]{64}$/);
     expect(normaliseForPrint('A, b\nC')).toBe('a b c');

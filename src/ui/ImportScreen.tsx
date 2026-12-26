@@ -718,10 +718,9 @@ function ReviewRow({
           type="checkbox"
           className="row-tick"
           checked={item.include}
-          // Already in the portfolio: never imported twice.
-          disabled={item.duplicate === 'saved'}
           aria-label={`Import ${typeLabel}, ${dateLabel}`}
-          // Left out last time: ticking it brings it back into this import.
+          // A hidden row (already imported, repeated, or left out) can still be ticked back in, so
+          // an entry wrongly taken for one already held is never lost.
           onChange={(e) => onChange(e.target.checked && item.duplicate ? { include: true, duplicate: undefined } : { include: e.target.checked })}
         />
         <h4 className="row-title">

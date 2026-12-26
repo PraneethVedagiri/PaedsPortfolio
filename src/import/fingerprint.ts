@@ -26,12 +26,12 @@ const MIN_FIELD = 40;
 /** A field this long is very unlikely to be the same in two different entries. */
 const LONG_FIELD = 120;
 
-type PrintSource = Pick<ParsedEvent, 'title' | 'type' | 'date' | 'capabilityCodes' | 'dops' | 'texts'>;
+type PrintSource = Pick<ParsedEvent, 'title' | 'type' | 'date' | 'capabilityCodes' | 'dops' | 'texts'> & { significantConcerns?: boolean };
 
 /**
  * The entry's fingerprints. Only `a:` and `s:` say "the same entry" for certain:
- * - a: for an entry with at least 40 characters of free text: its type, date, procedure,
- *   pick-list answers and all its free text. Capabilities are left out, so linking more later
+ * - a: for an entry with at least 120 characters of free text: its type, date, DOPS answers,
+ *   concerns, pick-list answers and all its free text. Capabilities are left out, so linking more later
  *   still matches, as does a single-form download of an entry from the full report.
  * - s: for an entry with little or no free text: the same plus its capabilities.
  * - k: the import key (type, date, capabilities, procedure). Two entries can share it.
@@ -48,8 +48,10 @@ export async function entryPrints(ev: PrintSource): Promise<string[]> {
     out.add(`k:${await sha256(importKey(ev))}`);
     const fields = (xs: typeof ev.texts) => xs.map((t) => `${t.label}|${normaliseForPrint(t.raw)}`).sort().join('||');
     const freeLength = free.reduce((n, t) => n + normaliseForPrint(t.raw).length, 0);
-    const whole = `${ev.type}|${ev.date}|${ev.dops?.procedure ?? ''}|${fields(picks)}|${fields(free)}`;
-    if (freeLength >= MIN_FIELD) out.add(`a:${await sha256(whole)}`);
+    const d = ev.dops;
+    const answers = d ? `${d.procedure ?? ''}|${d.mandatory ?? ''}|${d.competentUnsupervised}|${d.simulated}` : '';
+    const whole = `${ev.type}|${ev.date}|${answers}|${ev.significantConcerns ?? ''}|${fields(picks)}|${fields(free)}`;
+    if (freeLength >= LONG_FIELD) out.add(`a:${await sha256(whole)}`);
     else out.add(`s:${await sha256(`${whole}|${[...ev.capabilityCodes].sort().join(',')}`)}`);
   }
   for (const t of free) {
