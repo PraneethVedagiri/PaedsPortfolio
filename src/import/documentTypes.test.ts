@@ -109,10 +109,13 @@ describe('fixes from testing', () => {
     expect(guessRole({ label: 'Who was there', answer: 'Barnaby Fictional' })).toBe('nameOrPlace');
     expect(guessRole({ label: 'Registrar on shift', answer: 'someone' })).toBe('nameOrPlace');
     expect(guessRole({ label: 'Setting', answer: 'Ward' })).toBe('choice');
+    expect(guessRole({ label: 'Outcome', answer: 'Meeting Expectations' })).toBe('choice');
   });
   it('sends a name-like pick-list answer to the privacy check', () => {
     const r = readWithType({ fields: [{ label: 'Observer', role: 'choice' }] }, [{ label: 'Observer', answer: 'Dr A Madeup' }]);
     expect(r.namesForGuard).toEqual(['Dr A Madeup']);
+    const plain = readWithType({ fields: [{ label: 'Outcome', role: 'choice' }] }, [{ label: 'Outcome', answer: 'Fully Achieved' }]);
+    expect(plain.namesForGuard).toEqual([]);
   });
   it('joins a heading that wrapped onto a second line', () => {
     const parts = splitForm(

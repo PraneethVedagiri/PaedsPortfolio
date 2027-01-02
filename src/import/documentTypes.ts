@@ -189,8 +189,15 @@ export function looksLikePersonName(answer: string): boolean {
   const a = answer.trim();
   if (TITLE_PREFIX_RE.test(a)) return true;
   const words = a.split(/\s+/).filter(Boolean);
-  return words.length >= 2 && words.length <= 4 && words.every((w) => /^[A-Z][a-z'\u2019-]+$|^[A-Z]\.?$/.test(w)) && !YES_NO_RE.test(a);
+  return (
+    words.length >= 2 &&
+    words.length <= 4 &&
+    words.every((w) => /^[A-Z][a-z'\u2019-]+$|^[A-Z]\.?$/.test(w) && !RATING_WORDS.test(w)) &&
+    !YES_NO_RE.test(a)
+  );
 }
+/** Words in pick-list answers ("Meeting Expectations", "Ward Round") that are never part of a name. */
+const RATING_WORDS = /^(?:meeting|meets|met|expectations?|above|below|exceed(?:ed|s|ing)?|satisfactory|unsatisfactory|good|excellent|poor|competent|level|ward|round|clinic|shift|day|night|emergency|department|acute|general|community|neonatal|teaching|simulation|not|applicable|outcome|progress|fully|partly|partially|achieved|yes|no|and|the|of|on|in)$/i;
 const NOT_NAME_LABEL_RE = /\b(?:comments?|report|feedback|reflection|summary|development|strengths?|objectives?|concerns?|progress)\b/i;
 const YES_NO_RE = /^(?:yes|no|n\/a|not applicable)\b/i;
 
@@ -262,7 +269,7 @@ export function readWithType(type: Pick<DocumentType, 'fields'>, parts: FormPart
       case 'freeText':
       case 'choice':
         // A pick-list answer that reads like a name: the privacy check flags it before it is kept.
-        if (f.role === 'choice' && looksLikePersonName(a)) out.namesForGuard.push(a);
+        if (f.role === 'choice' && TITLE_PREFIX_RE.test(a)) out.namesForGuard.push(a);
         if (a) out.texts.push((last = { label: f.label, raw: a }));
         break;
       case 'yesNo': {

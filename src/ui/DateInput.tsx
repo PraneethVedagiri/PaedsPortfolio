@@ -16,6 +16,8 @@ export function DateInput({ value, onChange, onBlur, className, ...rest }: Props
   const [bad, setBad] = useState(false);
   // Follow changes made elsewhere, unless the box holds the same date already.
   useEffect(() => {
+    // A half-typed date cleared the value: keep what was typed on screen so it can be fixed.
+    if (!value && text.trim() && !parseUkDate(text)) return;
     if (parseUkDate(text) !== value) setText(toUkNumeric(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
