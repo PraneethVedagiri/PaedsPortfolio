@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { formatDate } from '../domain/dates';
 import type { CoverageReport } from '../domain/gapCheck';
-import { EVENT_TYPE_LABELS, GRADES, type EvidenceEvent, type Grade } from '../domain/types';
+import { eventTypeLabel, GRADES, type EvidenceEvent, type Grade } from '../domain/types';
 import { examplesForCapability } from '../rules/syllabus-illustration-map';
 import type { Rulebook, SyllabusDomain } from '../rules/types';
 import { JUDGEMENT_LINE } from './DashboardScreen';
 import { Icon } from './Icon';
 
 function evidenceList(events: EvidenceEvent[]) {
-  return events.map((e) => `${EVENT_TYPE_LABELS[e.type]} ${formatDate(e.date)}`).join(' · ');
+  return events.map((e) => `${eventTypeLabel(e)} ${formatDate(e.date)}`).join(' · ');
 }
 
 /** RCPCH example cases that reflect one key capability, with the rest of the domain's behind a button. */

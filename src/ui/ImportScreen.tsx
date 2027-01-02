@@ -11,7 +11,9 @@ import {
   type Settings,
 } from '../domain/types';
 import { importKey, parseKaizen, type ParsedEvent, type ParseResult } from '../import/parseKaizen';
-import { readPdfLines } from '../import/pdfText';
+import { readPdf } from '../import/pdfText';
+import { draftType, findType, layoutForEvent, normaliseTitle, readWithType, splitForm, type DocumentType, type FormPart } from '../import/documentTypes';
+import { DocTypeEditor } from './DocTypeEditor';
 import { entryPrints, matchStrength } from '../import/fingerprint';
 import { applyDecisions, detect, Placeholders, type Decision, type Finding } from '../privacy/guard';
 import { newId, nowStamp } from '../storage/storage';
@@ -21,6 +23,8 @@ interface Props {
   settings: Settings | null;
   records: PortfolioRecord[];
   onImport(records: EvidenceEvent[], settingsPatch: Partial<Settings>): Promise<void>;
+  /** Saves a document type the trainee has just checked, straight away. */
+  onSaveDocType?(type: DocumentType): Promise<void>;
   /** Reports whether a review is in progress, so leaving the screen can warn first. */
   onDirtyChange?(dirty: boolean): void;
 }
@@ -58,6 +62,39 @@ interface Item {
   checked: boolean;
   /** Shows text that had no alerts, so it can still be edited. */
   showTexts?: boolean;
+  /** For an entry of a kind the app has no rules for: its headings and answers, split by the
+   * answer boxes. IN MEMORY ONLY. */
+  parts?: FormPart[];
+  boxed?: boolean;
+  /** A draft document type for the trainee to check, when no saved type matches. */
+  newType?: Omit<DocumentType, 'id' | 'createdAt'>;
+  /** The saved document type this entry was read with. */
+  docType?: DocumentType;
+}
+
+/** What a saved document type adds to an entry the built-in rules could not read. */
+function applyDocType(parsed: ParsedEvent, type: DocumentType, parts: FormPart[]): { parsed: ParsedEvent; names: string[] } {
+  const r = readWithType(type, parts);
+  return {
+    parsed: {
+      ...parsed,
+      type: 'OTHER',
+      date: r.date ?? parsed.date,
+      capabilityCodes: [...new Set([...parsed.capabilityCodes, ...r.capabilityCodes])],
+      significantConcerns: parsed.significantConcerns || r.significantConcerns,
+      texts: r.texts.length ? r.texts : parsed.texts,
+      warnings: parsed.warnings.filter((w) => !/^Type not recognised/.test(w) && (!/^No date found/.test(w) || !r.date)),
+    },
+    names: r.namesForGuard,
+  };
+}
+
+/** Extra details for entries the built-in rules could not read, one per parsed entry. */
+interface Extra {
+  parts?: FormPart[];
+  boxed?: boolean;
+  newType?: Omit<DocumentType, 'id' | 'createdAt'>;
+  docType?: DocumentType;
 }
 
 /** The PDFs among the chosen or dropped files. */
@@ -94,6 +131,7 @@ interface Known {
 function buildItems(
   result: ParseResult,
   prints: string[][],
+  extras: Extra[],
   fileName: string,
   fileNo: number,
   known: Known,
@@ -129,7 +167,8 @@ function buildItems(
       prints: p,
       key: `${fileNo}-${parsed.index}`,
       fileName,
-      include: !!parsed.type && !!parsed.date && !dup && !maybeHave,
+      include: (!!extras[n]?.newType || (!!parsed.type && !!parsed.date)) && !dup && !maybeHave,
+      ...extras[n],
       type: parsed.type,
       date: parsed.date,
       duplicate: dup,
@@ -171,7 +210,7 @@ function Highlighted({ raw: text, findings, decisions, ph }: TextState & { ph: P
 }
 
 
-export function ImportScreen({ settings, records, onImport, onDirtyChange }: Props) {
+export function ImportScreen({ settings, records, onImport, onSaveDocType, onDirtyChange }: Props) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Batch | null>(null);
@@ -197,7 +236,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
     setBusy(true);
     const notes: string[] = [];
     const batch: Batch = result ?? { namesForGuard: [], hashes: [], files: [] };
-    const reads: { name: string; fileNo: number; parsed: ParseResult; prints: string[][]; before: boolean }[] = [];
+    const reads: { name: string; fileNo: number; parsed: ParseResult; prints: string[][]; extras: Extra[]; before: boolean }[] = [];
     let importedBefore = 0;
     const prior = new Map((settings?.importedFiles ?? []).map((f) => [f.hash, f]));
     try {
@@ -210,8 +249,25 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             notes.push(`${file.name} is identical to a file already added, so it was skipped.`);
             continue;
           }
-          const pages = await readPdfLines(data);
-          const parsed = parseKaizen(pages, { fileName: file.name });
+          const read = await readPdf(data);
+          const parsed = parseKaizen(read.pages, { fileName: file.name });
+          // Entries the built-in rules could not read: a saved document type reads them, or the
+          // app drafts a new one from the form's headings and answer boxes.
+          const extras: Extra[] = parsed.events.map((ev, n) => {
+            if (ev.type) return {};
+            // Earlier entries with the same title starting on the same page own those title lines.
+            const skip = parsed.events.slice(0, n).filter((e) => e.page === ev.page && normaliseTitle(e.title) === normaliseTitle(ev.title)).length;
+            const { lines, boxed } = layoutForEvent(read.layout, ev, parsed.events[n + 1]?.title, skip);
+            const parts = splitForm(lines, boxed);
+            const saved = findType(settings?.documentTypes, ev.title);
+            if (saved) {
+              const applied = applyDocType(ev, saved, parts);
+              parsed.events[n] = applied.parsed;
+              parsed.namesForGuard.push(...applied.names);
+              return { parts, boxed, docType: saved };
+            }
+            return parts.length ? { parts, boxed, newType: draftType(ev.title, parts) } : { parts, boxed };
+          });
           if (parsed.looksScanned) {
             notes.push(`${file.name}: no text found. It looks like a scanned image, which the app cannot read. Download it from Kaizen again as a text PDF.`);
             continue;
@@ -224,7 +280,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
           const prints = await Promise.all(parsed.events.map((ev) => entryPrints(ev)));
           batch.hashes.push(hash);
           batch.files.push(file.name);
-          reads.push({ name: file.name, fileNo: batch.hashes.length, parsed, prints, before: !!before });
+          reads.push({ name: file.name, fileNo: batch.hashes.length, parsed, prints, extras, before: !!before });
         } catch (e) {
           notes.push(`Could not read ${file.name}: ${(e as Error).message}`);
         }
@@ -243,7 +299,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       const inBatch = new Set(items.flatMap((x) => x.prints));
       const allow = settings?.guardAllowList ?? [];
       const added: Item[] = [];
-      for (const r of reads) added.push(...buildItems(r.parsed, r.prints, r.name, r.fileNo, known, inBatch, batch.namesForGuard, allow, r.before));
+      for (const r of reads) added.push(...buildItems(r.parsed, r.prints, r.extras, r.name, r.fileNo, known, inBatch, batch.namesForGuard, allow, r.before));
       setResult({ ...batch });
       // Names from the new files are also looked for in entries already on screen. Decisions
       // already made on an alert are kept.
@@ -294,6 +350,39 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
 
   /** Starts, updates or finishes editing a text. Finishing runs the guard again on the edited
    * text, so every edit is checked before anything can be imported. */
+  /** Saves a checked document type, then reads every entry of that kind in this import with it. */
+  async function saveNewType(draft: Omit<DocumentType, 'id' | 'createdAt'>) {
+    const type: DocumentType = { ...draft, id: newId(), createdAt: nowStamp() };
+    await onSaveDocType?.(type);
+    const allow = settings?.guardAllowList ?? [];
+    const names = new Set(result?.namesForGuard ?? []);
+    const updated = await Promise.all(
+      items.map(async (x) => {
+        if (!x.parts || x.type || normaliseTitle(x.parsed.title) !== type.match) return x;
+        const applied = applyDocType(x.parsed, type, x.parts);
+        applied.names.forEach((n) => names.add(n));
+        return { ...x, parsed: applied.parsed, type: applied.parsed.type, date: applied.parsed.date ?? x.date, docType: type, newType: undefined, prints: await entryPrints(applied.parsed) };
+      }),
+    );
+    const knownNames = [...names];
+    const readCount = updated.filter((x) => x.docType?.id === type.id).length;
+    setStatus(`Saved “${type.name}”. ${readCount === 1 ? '1 entry' : `${readCount} entries`} read with it. Forms like it will be read by themselves from now on; you can change it in Settings.`);
+    if (result) setResult({ ...result, namesForGuard: knownNames });
+    setItems(
+      updated.map((x) =>
+        x.docType?.id !== type.id
+          ? x
+          : {
+              ...x,
+              texts: x.parsed.texts.map((t) => {
+                const findings = detect(t.raw, { knownNames, allowList: allow, strict: false });
+                return { label: t.label, raw: t.raw, findings, decisions: findings.map(() => undefined) };
+              }),
+            },
+      ),
+    );
+  }
+
   const editText = (i: number, t: number, action: 'start' | 'cancel' | 'done' | { draft: string }) =>
     setItems((xs) =>
       xs.map((x, j) => {
@@ -358,6 +447,10 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
         importPrints: item.prints,
         texts,
       };
+      if (item.type === 'OTHER' && item.docType) {
+        ev.docTypeId = item.docType.id;
+        ev.docTypeName = item.docType.name;
+      }
       if (item.type === 'DOPS') {
         ev.dops = {
           mandatory: p.dops?.mandatory ?? false,
@@ -377,6 +470,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
         ...(settings?.importedFiles ?? []).filter((f) => !result?.hashes.includes(f.hash)),
         ...(result?.hashes ?? []).map((hash) => ({ hash, importedAt: nowStamp() })),
       ].slice(-200),
+      documentTypes: settings?.documentTypes?.map((d) => ({ ...d, used: (d.used ?? 0) + out.filter((e) => e.docTypeId === d.id).length })),
       // Entries looked at and left out, so they stay hidden in a later import. Fingerprints only.
       leftOutPrints: [
         ...new Set([...(settings?.leftOutPrints ?? []), ...items.filter((x) => !x.include && !x.duplicate).flatMap((x) => x.prints)]),
@@ -595,6 +689,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
                       onEdit={(t, a) => editText(i, t, a)}
                       onRedactAll={() => redactAll(i)}
                       onNext={() => nextToCheck(item.key)}
+                      onSaveType={saveNewType}
                     />
                   ))}
                 </ul>
@@ -652,7 +747,8 @@ function rowSummary(item: Item): string {
   const p = item.parsed;
   const n = p.capabilityCodes.length;
   const parts = [n ? `${n} ${n === 1 ? 'capability' : 'capabilities'}` : 'no codes'];
-  if (!item.type) parts.push(`“${p.title.slice(0, 40)}” in the PDF`);
+  if (!item.type && item.newType) parts.push(`New kind of form · ${item.newType.fields.length} headings found`);
+  else if (!item.type) parts.push(`“${p.title.slice(0, 40)}” in the PDF`);
   if (p.dops?.procedure) parts.push(`${PROCEDURE_LABELS[p.dops.procedure]}${p.dops.competentUnsupervised ? ' · competent unsupervised' : ''}`);
   if (p.significantConcerns) parts.push('Concerns raised');
   if (item.type && !p.dops?.procedure && p.texts.length) {
@@ -669,6 +765,7 @@ function statusChip(item: Item): { text: string; cls: string } {
   if (item.duplicate === 'seen') return { text: 'Left out last time', cls: 'muted' };
   if (!item.include && item.maybeHave) return { text: 'You may have this already', cls: 'muted' };
   if (!item.include) return { text: 'Not importing', cls: 'muted' };
+  if (!item.type && item.newType) return { text: 'New kind of form: check once', cls: 'check' };
   if (!item.type && !isValidIsoDate(item.date)) return { text: 'Choose type and date', cls: 'check' };
   if (!item.type) return { text: 'Choose type', cls: 'check' };
   if (!isValidIsoDate(item.date)) return { text: 'Add date', cls: 'check' };
@@ -689,6 +786,7 @@ function ReviewRow({
   onEdit,
   onRedactAll,
   onNext,
+  onSaveType,
 }: {
   item: Item;
   open: boolean;
@@ -699,13 +797,22 @@ function ReviewRow({
   onEdit(text: number, action: 'start' | 'cancel' | 'done' | { draft: string }): void;
   onRedactAll(): void;
   onNext(): void;
+  onSaveType(draft: Omit<DocumentType, 'id' | 'createdAt'>): Promise<void>;
 }) {
   const p = item.parsed;
   const strict = strictFor(item.type);
+  // A form the app has not seen: the document-type editor is the one thing to deal with.
+  const editingType = !item.type && !!item.newType;
   const alerts = item.texts.reduce((a, t) => a + t.findings.length, 0);
   const left = undecidedCount(item);
   const chip = statusChip(item);
-  const typeLabel = item.type ? EVENT_TYPE_LABELS[item.type] : 'Type not recognised';
+  const typeLabel = item.type
+    ? item.type === 'OTHER' && item.docType
+      ? item.docType.name
+      : EVENT_TYPE_LABELS[item.type]
+    : item.newType
+      ? item.newType.name
+      : 'Type not recognised';
   const dateLabel = isValidIsoDate(item.date) ? formatDate(item.date) : 'No date';
   const codes = p.capabilityCodes.length;
   // Same letters as the import will use, so the preview matches what is kept.
@@ -744,6 +851,7 @@ function ReviewRow({
 
       {open && (
         <div className="row-panel" id={`panel-${item.key}`}>
+          {!editingType && (
           <div className="row details">
             <label className="field">
               <span className="small muted">Type</span>
@@ -766,9 +874,21 @@ function ReviewRow({
                 onChange={(e) => onChange({ date: e.target.value || undefined })}
               />
             </label>
-            {strict && <span className="badge s-missing">Strict check</span>}
+            {strict && <span className="badge s-missing">Safeguarding: read carefully</span>}
           </div>
-          {!p.type && <p className="small muted">Title in the PDF: “{p.title.slice(0, 80)}”</p>}
+          )}
+          {!p.type && !editingType && <p className="small muted">Title in the PDF: “{p.title.slice(0, 80)}”</p>}
+          {editingType && item.newType && item.parts && (
+            <DocTypeEditor
+              draft={item.newType}
+              parts={item.parts}
+              boxed={item.boxed}
+              onSave={(d) => void onSaveType(d)}
+              cancelLabel="Not a form: leave it out"
+              onCancel={() => onChange({ include: false })}
+            />
+          )}
+          {item.docType && <p className="small muted">Read with your document type “{item.docType.name}”. You can change it in Settings.</p>}
           <p className="small">
             {codes ? p.capabilityCodes.join(', ') : 'No capability codes found.'}
             {p.dops?.procedure && ` · ${PROCEDURE_LABELS[p.dops.procedure]}`}
@@ -779,7 +899,7 @@ function ReviewRow({
               {p.lastPage && p.lastPage !== p.page ? `pages ${p.page} to ${p.lastPage}` : `page ${p.page}`}
             </span>
           </p>
-          {p.warnings.map((w) => (
+          {!editingType && p.warnings.map((w) => (
             <p key={w} className="small warn">{w}</p>
           ))}
 

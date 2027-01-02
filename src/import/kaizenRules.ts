@@ -37,7 +37,7 @@ export const TITLE_RULES: TitleRule[] = [
 export const UNKNOWN_TITLE_RE = /\b(?:assessment|Case Based Discussion|Procedural Skills?|Assessment Tool)\s*$|^(?:\S+\s+){1,4}(?:Feedback|Report)\s*$/i;
 
 /** Form headings and questions, which are never event titles. */
-export const NOT_A_TITLE_RE = /^(?:areas?|please|overall|what|how|did|does|do|are|is|was|were|any|global|summary|comments?|agreed|section|trainee|assessor)\b/i;
+export const NOT_A_TITLE_RE = /^(?:areas?|please|overall|what|how|did|does|do|are|is|was|were|any|global|summary|comments?|agreed|section|trainee|assessor|date)\b/i;
 
 /** Kaizen's own form titles, e.g. "2023 Progress+ Mini-CEX - Mini Clinical Evaluation Exercise".
  * The form name after "Progress+" says the type. */

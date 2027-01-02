@@ -5,6 +5,8 @@ import type { Settings } from '../domain/types';
 import { validateBackup, type Backup } from '../storage/storage';
 import { SetupScreen } from './SetupScreen';
 import { Icon, type IconName } from './Icon';
+import { DocTypeEditor } from './DocTypeEditor';
+import { COUNTS_AS_LABELS } from '../import/documentTypes';
 
 interface Props {
   settings: Settings;
@@ -25,6 +27,11 @@ export function SettingsScreen({ settings, rulebook, onSaveSettings, onAllowList
   const fileRef = useRef<HTMLInputElement>(null);
   // A backup file that has been read and checked, waiting for the trainee to confirm the restore.
   const [pending, setPending] = useState<Backup | null>(null);
+  // The document type being edited, or waiting for "Remove" to be confirmed.
+  const [editingType, setEditingType] = useState<string | null>(null);
+  const [removingType, setRemovingType] = useState<string | null>(null);
+  const docTypes = settings.documentTypes ?? [];
+  const saveTypes = (documentTypes: typeof docTypes) => onSaveSettings({ ...settings, documentTypes });
 
   async function download() {
     const backup = await exportBackup();
@@ -66,11 +73,17 @@ export function SettingsScreen({ settings, rulebook, onSaveSettings, onAllowList
         onSave={(s) =>
           // The form only owns the training details; keep everything else as it is now.
           onSaveSettings({
-            ...s,
-            guardAllowList: settings.guardAllowList,
-            matcherLearning: settings.matcherLearning,
-            lastImport: settings.lastImport,
-            lastBackupAt: settings.lastBackupAt,
+            ...settings,
+            updatedAt: s.updatedAt,
+            grade: s.grade,
+            gradeStartDate: s.gradeStartDate,
+            ltftPercent: s.ltftPercent,
+            ltftPeriods: s.ltftPeriods,
+            oopPeriods: s.oopPeriods,
+            lastArcpDate: s.lastArcpDate,
+            nextArcpDate: s.nextArcpDate,
+            cctDate: s.cctDate,
+            missingWindowWeeks: s.missingWindowWeeks,
           })
         }
       />
@@ -132,6 +145,57 @@ export function SettingsScreen({ settings, rulebook, onSaveSettings, onAllowList
               </button>
             ))}
           </p>
+        )}
+      </section>
+
+      <section className="panel">
+        <CardTitle icon="upload">Document types</CardTitle>
+        <p className="muted small">
+          Kinds of Kaizen form you have taught the app. Each holds only the form’s name, its headings and what each heading holds, never your
+          answers. A new one is added when you import a form the app doesn’t know.
+        </p>
+        {docTypes.length === 0 ? (
+          <p className="small muted">None yet.</p>
+        ) : (
+          <ul className="doctype-list">
+            {docTypes.map((d) => (
+              <li key={d.id}>
+                <div className="row">
+                  <strong className="grow">{d.name}</strong>
+                  <span className="small muted">
+                    {COUNTS_AS_LABELS[d.countsAs]} · {d.fields.length} fields · added {formatDate(d.createdAt.slice(0, 10))} · used {d.used ?? 0}{' '}
+                    {(d.used ?? 0) === 1 ? 'time' : 'times'}
+                  </span>
+                  <button onClick={() => setEditingType(editingType === d.id ? null : d.id)} aria-expanded={editingType === d.id}>
+                    Edit
+                  </button>
+                  <button className="danger" onClick={() => setRemovingType(d.id)}>
+                    Remove
+                  </button>
+                </div>
+                {removingType === d.id && (
+                  <div className="row" role="alert">
+                    <span className="small">Remove “{d.name}”? Entries already imported with it are kept; new forms like it will be drafted again.</span>
+                    <button className="danger solid" onClick={async () => { await saveTypes(docTypes.filter((x) => x.id !== d.id)); setRemovingType(null); }}>
+                      Remove it
+                    </button>
+                    <button onClick={() => setRemovingType(null)}>Keep it</button>
+                  </div>
+                )}
+                {editingType === d.id && (
+                  <DocTypeEditor
+                    draft={d}
+                    saveLabel="Save changes"
+                    onSave={async (changed) => {
+                      await saveTypes(docTypes.map((x) => (x.id === d.id ? { ...x, ...changed } : x)));
+                      setEditingType(null);
+                    }}
+                    onCancel={() => setEditingType(null)}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

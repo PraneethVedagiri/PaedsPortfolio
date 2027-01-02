@@ -30,6 +30,8 @@ export const EVENT_TYPES = [
   'ESTR',
   'TIER2_REPORT',
   'START',
+  // A form the trainee taught the app (see import/documentTypes.ts); its name is on the record.
+  'OTHER',
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
@@ -47,6 +49,7 @@ export const EVENT_TYPE_LABELS: Record<EventType, string> = {
   ESTR: 'Educational Supervisor Trainer Report',
   TIER2_REPORT: 'Trainer report: readiness for tier 2',
   START: 'START',
+  OTHER: 'Other document',
 };
 
 export type EventStatus = 'completed' | 'draft' | 'requested';
@@ -114,6 +117,9 @@ export interface EvidenceEvent extends BaseRecord {
   /** One-way fingerprints of the entry as it was in the PDF (see import/fingerprint.ts), so it is
    * recognised in a later PDF even after its type or date was changed here. No content. */
   importPrints?: string[];
+  /** For type OTHER: the document type the trainee saved, and its name. */
+  docTypeId?: string;
+  docTypeName?: string;
   /** Free-text fields from the PDF, redacted by the guard. Never sent anywhere. */
   texts?: EventText[];
 }
@@ -182,6 +188,8 @@ export interface Settings extends BaseRecord {
   lastImport?: { generatedOn?: IsoDate; importedAt: string; events: number };
   /** SHA-256 fingerprints of PDFs already imported, so the same file is recognised. No content. */
   importedFiles?: { hash: string; importedAt: string }[];
+  /** Document types the trainee taught the app: a form's name and headings only, no answers. */
+  documentTypes?: import('../import/documentTypes').DocumentType[];
   /** Fingerprints of entries the trainee chose not to import, so they stay hidden next time. No content. */
   leftOutPrints?: string[];
   /** When a backup was last downloaded, for the backup reminder. */
@@ -190,4 +198,16 @@ export interface Settings extends BaseRecord {
   guardAllowList?: string[];
   /** Matcher learning from confirmed links: code -> word stem -> count. On this device only. */
   matcherLearning?: Record<string, Record<string, number>>;
+}
+
+/** The name to show for an entry's type: a saved document type's own name, or the type's label. */
+export function eventTypeLabel(ev: { type: EventType; docTypeId?: string; docTypeName?: string }): string {
+  if (ev.type !== 'OTHER') return EVENT_TYPE_LABELS[ev.type];
+  return (ev.docTypeId && docTypeNames.get(ev.docTypeId)) || ev.docTypeName || EVENT_TYPE_LABELS[ev.type];
+}
+
+/** The current names of saved document types, so a renamed type shows its new name on old entries. */
+let docTypeNames = new Map<string, string>();
+export function setDocTypeNames(types: { id: string; name: string }[] | undefined): void {
+  docTypeNames = new Map((types ?? []).map((t) => [t.id, t.name]));
 }

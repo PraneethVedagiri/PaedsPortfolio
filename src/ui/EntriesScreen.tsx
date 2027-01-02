@@ -22,6 +22,7 @@ import {
   type MandatoryProcedure,
   type PortfolioRecord,
   type TriState,
+  eventTypeLabel,
 } from '../domain/types';
 import type { Rulebook } from '../rules/types';
 import { newId, nowStamp } from '../storage/storage';
@@ -48,7 +49,7 @@ interface Props {
 function describe(r: PortfolioRecord): string {
   if (r.kind === 'course') return COURSE_LABELS[r.course];
   if (r.kind === 'exam') return EXAM_LABELS[r.exam];
-  let s = EVENT_TYPE_LABELS[r.type];
+  let s = eventTypeLabel(r);
   if (r.type === 'DOPS' && r.dops) s += r.dops.mandatory && r.dops.procedure ? `: ${PROCEDURE_LABELS[r.dops.procedure]}` : ' (optional)';
   return s;
 }

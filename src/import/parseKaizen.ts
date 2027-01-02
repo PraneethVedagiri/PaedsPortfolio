@@ -117,8 +117,9 @@ function matchTitle(line: string): { type?: EventType; unseen?: boolean } | null
   // Kaizen's single-form exports start with "<year> Progress+ <form name>".
   const m = PROGRESS_TITLE_RE.exec(line);
   if (m) {
-    const type = typeFromFormName(m[1]);
-    if (type) return { type };
+    // A form name no rule knows is still a form's title: the start of an entry of unknown type,
+    // which a document type the trainee teaches the app can read.
+    return { type: typeFromFormName(m[1]) };
   }
   return null;
 }
@@ -221,7 +222,9 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
 
   // A single-form export with no title line that a rule knows: the file name says the form.
   const fileType = opts.fileName ? typeFromFormName(opts.fileName.replace(/\.pdf$/i, '')) : undefined;
-  if (fileType) {
+  // Kaizen names a one-form download "2026_Progress+_<form name>", even for a form no rule knows.
+  const oneFormFile = !!opts.fileName && /^\d{4}[ _]+(?:RCPCH[ _]+)?Progress\+[ _]/i.test(opts.fileName);
+  if (fileType || oneFormFile) {
     // A file named after one form holds exactly one entry. Anything that looked like a new
     // title inside it (a heading such as "Areas to consider for discussion and feedback", or
     // the form's title repeated at the top of each page) is joined back onto the first.
@@ -238,7 +241,7 @@ export function parseKaizen(pages: string[][], opts: ParseOptions = {}): ParseRe
     if (blocks.length === 0 && allText.some((l) => l.trim())) {
       blocks.push({ title: opts.fileName!, page: 1, lines: pages.flatMap((p) => unwrapLabels(p)) });
     }
-    if (blocks.length === 1 && !blocks[0].type) {
+    if (fileType && blocks.length === 1 && !blocks[0].type) {
       blocks[0].type = fileType;
       blocks[0].fromFileName = true;
     }

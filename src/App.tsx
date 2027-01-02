@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayIso } from './domain/dates';
+import { setDocTypeNames } from './domain/types';
 import { capabilityCoverage, runGapCheck } from './domain/gapCheck';
 import { rulebookFor } from './rules';
 import { nowStamp } from './storage/storage';
@@ -118,6 +119,7 @@ export function App() {
     );
   }
   const settings = p.settings;
+  setDocTypeNames(settings?.documentTypes);
 
   return (
     <>
@@ -199,6 +201,9 @@ export function App() {
             settings={settings}
             records={p.records}
             onDirtyChange={(d) => setDirty(d ? 'an import in progress' : null)}
+            onSaveDocType={async (type) => {
+              await p.saveSettings({ ...settings, documentTypes: [...(settings.documentTypes ?? []), type] });
+            }}
             onImport={async (rs, patch) => {
               await p.putRecords(rs);
               await p.saveSettings({ ...settings, ...patch });
