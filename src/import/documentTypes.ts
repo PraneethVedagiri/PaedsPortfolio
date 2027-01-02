@@ -19,7 +19,7 @@ export const FIELD_ROLE_LABELS: Record<FieldRole, string> = {
   choice: 'Choice from a list',
   yesNo: 'Yes or no',
   capabilities: 'Capability codes',
-  partOfAnswer: 'Part of my answer, not a heading',
+  partOfAnswer: 'This is part of the answer above',
   ignore: 'Leave out',
 };
 
@@ -81,17 +81,29 @@ const normLabel = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').tri
  * The block of layout lines that belongs to an entry: from its title to the next entry's title.
  * `pages` is the whole PDF's layout; `next` is the title of the entry after it, if any.
  */
-export function layoutForEvent(pages: LayoutLine[][], ev: Pick<ParsedEvent, 'page' | 'lastPage' | 'title'>, nextTitle?: string): { lines: LayoutLine[]; boxed: boolean } {
+/** Lines a browser prints at the top and bottom of each page: date and time, the address, page numbers. */
+export const PAGE_CHROME_RE = /^(?:\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}\b.*|https?:\/\/\S+.*|(?:page\s+)?\d+\s*(?:\/|of)\s*\d+)$/i;
+
+/**
+ * `skip` is how many earlier entries of the same PDF carry the same title and start on the same
+ * page: those title lines belong to them, so this entry starts at the next one.
+ */
+export function layoutForEvent(pages: LayoutLine[][], ev: Pick<ParsedEvent, 'page' | 'lastPage' | 'title'>, nextTitle?: string, skip = 0): { lines: LayoutLine[]; boxed: boolean } {
   const from = ev.page - 1;
   const to = ev.lastPage ? ev.lastPage - 1 : pages.length - 1;
   const lines: LayoutLine[] = [];
   let started = false;
   for (let p = from; p <= to && p < pages.length; p++) {
     for (const l of pages[p]) {
+      // The browser's page header and footer are not part of the form.
+      if (l.box === undefined && PAGE_CHROME_RE.test(l.text.trim())) continue;
       // Box numbers are per page: make them unique across pages.
       const line = l.box === undefined ? { text: l.text } : { text: l.text, box: p * 1000 + l.box };
       if (!started) {
-        if (l.box === undefined && normLabel(l.text) === normLabel(ev.title)) started = true;
+        if (l.box === undefined && normLabel(l.text) === normLabel(ev.title)) {
+          if (skip > 0) skip--;
+          else started = true;
+        }
         continue;
       }
       if (nextTitle && l.box === undefined && normLabel(l.text) === normLabel(nextTitle)) return { lines, boxed: lines.some((x) => x.box !== undefined) };
@@ -120,15 +132,28 @@ export function splitForm(lines: LayoutLine[], boxed: boolean): FormPart[] {
   if (boxed) {
     let heading = '';
     let current: { box: number; part: FormPart } | undefined;
+    // The part of the box just closed, while no line outside a box has come since: a box that
+    // follows straight on with no heading (an answer split by a page break) is more of it.
+    let justClosed: FormPart | undefined;
     for (const l of lines) {
       if (l.box === undefined) {
+        const t = l.text.trim();
         // A "Label: value" line outside a box is a detail, not a question heading.
-        heading = LABEL_VALUE_RE.test(l.text) ? '' : l.text.trim();
+        if (LABEL_VALUE_RE.test(t)) heading = '';
+        // A heading that wrapped: its second line starts in lower case, so join it on.
+        else if (heading && /^[a-z(]/.test(t) && !/[:?.]\s*$/.test(heading)) heading = `${heading} ${t}`;
+        else heading = t;
         current = undefined;
+        justClosed = undefined;
         continue;
       }
       if (current && current.box === l.box) {
         if (l.text) current.part.answer = `${current.part.answer} ${l.text}`.trim();
+        continue;
+      }
+      if (!heading && justClosed && !LABEL_VALUE_RE.test(l.text)) {
+        if (l.text) justClosed.answer = `${justClosed.answer} ${l.text}`.trim();
+        current = { box: l.box, part: justClosed };
         continue;
       }
       // A box with no heading above it whose lines read "Label: value" (Kaizen's panel at the
@@ -142,6 +167,7 @@ export function splitForm(lines: LayoutLine[], boxed: boolean): FormPart[] {
       const part = { label: cleanLabel(heading), answer: l.text };
       parts.push(part);
       current = { box: l.box, part };
+      justClosed = part;
       heading = '';
     }
     return parts.filter((p) => p.label);
@@ -156,7 +182,15 @@ export function splitForm(lines: LayoutLine[], boxed: boolean): FormPart[] {
   return parts;
 }
 
-const NAME_LABEL_RE = /\b(?:name|supervisor|assessor|trainer|location|hospital|trust|site|ward|unit|gmc|filled in by|email|address)\b/i;
+const NAME_LABEL_RE = /\b(?:name|supervisor|assessor|observer|reviewer|registrar|consultant|educator|nurse|colleague|witness|trainer|completed by|filled in by|signed by|location|hospital|trust|site|ward|unit|department|gmc|email|address)\b/i;
+const TITLE_PREFIX_RE = /^(?:Dr|Mr|Mrs|Ms|Miss|Mx|Prof(?:essor)?|Sister|Sr|Nurse)\.?\s+\S/;
+/** Whether a short answer reads like a person's name: "Dr A Smith", or two to four capitalised words. */
+export function looksLikePersonName(answer: string): boolean {
+  const a = answer.trim();
+  if (TITLE_PREFIX_RE.test(a)) return true;
+  const words = a.split(/\s+/).filter(Boolean);
+  return words.length >= 2 && words.length <= 4 && words.every((w) => /^[A-Z][a-z'\u2019-]+$|^[A-Z]\.?$/.test(w)) && !YES_NO_RE.test(a);
+}
 const NOT_NAME_LABEL_RE = /\b(?:comments?|report|feedback|reflection|summary|development|strengths?|objectives?|concerns?|progress)\b/i;
 const YES_NO_RE = /^(?:yes|no|n\/a|not applicable)\b/i;
 
@@ -177,6 +211,8 @@ export function guessRole(part: FormPart): FieldRole {
   if (YES_NO_RE.test(a) && words <= 3) return 'yesNo';
   if (NAME_LABEL_RE.test(part.label) && !NOT_NAME_LABEL_RE.test(part.label) && words <= 8) return 'nameOrPlace';
   if (parseKaizenDate(a) && words <= 4) return 'date';
+  // A short answer that reads like someone's name is never kept, whatever the heading says.
+  if (words <= 5 && looksLikePersonName(a)) return 'nameOrPlace';
   if (words <= 5) return 'choice';
   return 'freeText';
 }
@@ -225,6 +261,8 @@ export function readWithType(type: Pick<DocumentType, 'fields'>, parts: FormPart
         break;
       case 'freeText':
       case 'choice':
+        // A pick-list answer that reads like a name: the privacy check flags it before it is kept.
+        if (f.role === 'choice' && looksLikePersonName(a)) out.namesForGuard.push(a);
         if (a) out.texts.push((last = { label: f.label, raw: a }));
         break;
       case 'yesNo': {

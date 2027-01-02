@@ -83,7 +83,7 @@ function applyDocType(parsed: ParsedEvent, type: DocumentType, parts: FormPart[]
       capabilityCodes: [...new Set([...parsed.capabilityCodes, ...r.capabilityCodes])],
       significantConcerns: parsed.significantConcerns || r.significantConcerns,
       texts: r.texts.length ? r.texts : parsed.texts,
-      warnings: parsed.warnings.filter((w) => !/^No date found/.test(w) || !r.date),
+      warnings: parsed.warnings.filter((w) => !/^Type not recognised/.test(w) && (!/^No date found/.test(w) || !r.date)),
     },
     names: r.namesForGuard,
   };
@@ -255,7 +255,9 @@ export function ImportScreen({ settings, records, onImport, onSaveDocType, onDir
           // app drafts a new one from the form's headings and answer boxes.
           const extras: Extra[] = parsed.events.map((ev, n) => {
             if (ev.type) return {};
-            const { lines, boxed } = layoutForEvent(read.layout, ev, parsed.events[n + 1]?.title);
+            // Earlier entries with the same title starting on the same page own those title lines.
+            const skip = parsed.events.slice(0, n).filter((e) => e.page === ev.page && normaliseTitle(e.title) === normaliseTitle(ev.title)).length;
+            const { lines, boxed } = layoutForEvent(read.layout, ev, parsed.events[n + 1]?.title, skip);
             const parts = splitForm(lines, boxed);
             const saved = findType(settings?.documentTypes, ev.title);
             if (saved) {
@@ -363,6 +365,8 @@ export function ImportScreen({ settings, records, onImport, onSaveDocType, onDir
       }),
     );
     const knownNames = [...names];
+    const readCount = updated.filter((x) => x.docType?.id === type.id).length;
+    setStatus(`Saved “${type.name}”. ${readCount === 1 ? '1 entry' : `${readCount} entries`} read with it. Forms like it will be read by themselves from now on; you can change it in Settings.`);
     if (result) setResult({ ...result, namesForGuard: knownNames });
     setItems(
       updated.map((x) =>
@@ -761,7 +765,7 @@ function statusChip(item: Item): { text: string; cls: string } {
   if (item.duplicate === 'seen') return { text: 'Left out last time', cls: 'muted' };
   if (!item.include && item.maybeHave) return { text: 'You may have this already', cls: 'muted' };
   if (!item.include) return { text: 'Not importing', cls: 'muted' };
-  if (!item.type && item.newType) return { text: 'New document type', cls: 'check' };
+  if (!item.type && item.newType) return { text: 'New kind of form: check once', cls: 'check' };
   if (!item.type && !isValidIsoDate(item.date)) return { text: 'Choose type and date', cls: 'check' };
   if (!item.type) return { text: 'Choose type', cls: 'check' };
   if (!isValidIsoDate(item.date)) return { text: 'Add date', cls: 'check' };
@@ -797,6 +801,8 @@ function ReviewRow({
 }) {
   const p = item.parsed;
   const strict = strictFor(item.type);
+  // A form the app has not seen: the document-type editor is the one thing to deal with.
+  const editingType = !item.type && !!item.newType;
   const alerts = item.texts.reduce((a, t) => a + t.findings.length, 0);
   const left = undecidedCount(item);
   const chip = statusChip(item);
@@ -845,6 +851,7 @@ function ReviewRow({
 
       {open && (
         <div className="row-panel" id={`panel-${item.key}`}>
+          {!editingType && (
           <div className="row details">
             <label className="field">
               <span className="small muted">Type</span>
@@ -867,10 +874,11 @@ function ReviewRow({
                 onChange={(e) => onChange({ date: e.target.value || undefined })}
               />
             </label>
-            {strict && <span className="badge s-missing">Strict check</span>}
+            {strict && <span className="badge s-missing">Safeguarding: read carefully</span>}
           </div>
-          {!p.type && <p className="small muted">Title in the PDF: “{p.title.slice(0, 80)}”</p>}
-          {!item.type && item.newType && item.parts && (
+          )}
+          {!p.type && !editingType && <p className="small muted">Title in the PDF: “{p.title.slice(0, 80)}”</p>}
+          {editingType && item.newType && item.parts && (
             <DocTypeEditor
               draft={item.newType}
               parts={item.parts}
@@ -891,7 +899,7 @@ function ReviewRow({
               {p.lastPage && p.lastPage !== p.page ? `pages ${p.page} to ${p.lastPage}` : `page ${p.page}`}
             </span>
           </p>
-          {p.warnings.map((w) => (
+          {!editingType && p.warnings.map((w) => (
             <p key={w} className="small warn">{w}</p>
           ))}
 

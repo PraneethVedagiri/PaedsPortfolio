@@ -73,11 +73,17 @@ export function SettingsScreen({ settings, rulebook, onSaveSettings, onAllowList
         onSave={(s) =>
           // The form only owns the training details; keep everything else as it is now.
           onSaveSettings({
-            ...s,
-            guardAllowList: settings.guardAllowList,
-            matcherLearning: settings.matcherLearning,
-            lastImport: settings.lastImport,
-            lastBackupAt: settings.lastBackupAt,
+            ...settings,
+            updatedAt: s.updatedAt,
+            grade: s.grade,
+            gradeStartDate: s.gradeStartDate,
+            ltftPercent: s.ltftPercent,
+            ltftPeriods: s.ltftPeriods,
+            oopPeriods: s.oopPeriods,
+            lastArcpDate: s.lastArcpDate,
+            nextArcpDate: s.nextArcpDate,
+            cctDate: s.cctDate,
+            missingWindowWeeks: s.missingWindowWeeks,
           })
         }
       />

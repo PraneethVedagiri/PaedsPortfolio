@@ -101,3 +101,48 @@ describe('a blank form', () => {
     expect(guessRole({ label: 'Date occurred on', answer: '' })).toBe('date');
   });
 });
+
+describe('fixes from testing', () => {
+  it('guesses a short answer that reads like a name as a name, whatever the heading', async () => {
+    const { guessRole } = await import('./documentTypes');
+    expect(guessRole({ label: 'Observer', answer: 'Dr A Madeup' })).toBe('nameOrPlace');
+    expect(guessRole({ label: 'Who was there', answer: 'Barnaby Fictional' })).toBe('nameOrPlace');
+    expect(guessRole({ label: 'Registrar on shift', answer: 'someone' })).toBe('nameOrPlace');
+    expect(guessRole({ label: 'Setting', answer: 'Ward' })).toBe('choice');
+  });
+  it('sends a name-like pick-list answer to the privacy check', () => {
+    const r = readWithType({ fields: [{ label: 'Observer', role: 'choice' }] }, [{ label: 'Observer', answer: 'Dr A Madeup' }]);
+    expect(r.namesForGuard).toEqual(['Dr A Madeup']);
+  });
+  it('joins a heading that wrapped onto a second line', () => {
+    const parts = splitForm(
+      [
+        { text: 'Describe one thing you changed after the' },
+        { text: 'handover and why it mattered' },
+        { text: 'Made-up answer', box: 0 },
+      ],
+      true,
+    );
+    expect(parts).toEqual([{ label: 'Describe one thing you changed after the handover and why it mattered', answer: 'Made-up answer' }]);
+  });
+  it('keeps an answer split by a page break as one, without the page header', async () => {
+    const { layoutForEvent } = await import('./documentTypes');
+    const pages = [
+      [{ text: 'Made-up Form' }, { text: 'Reflection' }, { text: 'First half', box: 0 }],
+      [{ text: '02/01/2027, 10:15 Kaizen' }, { text: 'second half', box: 0 }, { text: 'Next heading' }, { text: 'Other', box: 1 }, { text: '2/2' }],
+    ];
+    const { lines, boxed } = layoutForEvent(pages, { page: 1, lastPage: 2, title: 'Made-up Form' });
+    expect(splitForm(lines, boxed)).toEqual([
+      { label: 'Reflection', answer: 'First half second half' },
+      { label: 'Next heading', answer: 'Other' },
+    ]);
+  });
+  it('starts the second of two same-titled forms on one page at its own title', async () => {
+    const { layoutForEvent } = await import('./documentTypes');
+    const pages = [[{ text: 'Made-up Form' }, { text: 'Date' }, { text: '1 Jan 2027', box: 0 }, { text: 'Made-up Form' }, { text: 'Date' }, { text: '2 Feb 2027', box: 1 }]];
+    const first = layoutForEvent(pages, { page: 1, title: 'Made-up Form' }, 'Made-up Form', 0);
+    const second = layoutForEvent(pages, { page: 1, title: 'Made-up Form' }, undefined, 1);
+    expect(splitForm(first.lines, true)).toEqual([{ label: 'Date', answer: '1 Jan 2027' }]);
+    expect(splitForm(second.lines, true)).toEqual([{ label: 'Date', answer: '2 Feb 2027' }]);
+  });
+});

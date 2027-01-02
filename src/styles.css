@@ -446,7 +446,8 @@ button.link.inline { padding: 0; min-height: 0; text-decoration: underline; font
 .doctype-fields li.dt-name { background: color-mix(in srgb, var(--behind) 10%, transparent); }
 .doctype-fields .dt-num { font-size: 0.75rem; font-weight: 700; padding: 0 6px; border-radius: 4px; background: var(--surface-2); }
 .doctype-fields .dt-flabel { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
-.doctype-fields select { flex: 0 1 260px; min-width: 200px; }
+.doctype-fields select { flex: 1 1 300px; min-width: 200px; max-width: 100%; }
+@media (max-width: 760px) { .doctype-fields select { flex-basis: 100%; } .doctype-preview { max-height: none; } }
 .doctype-fields .dt-hint { flex-basis: 100%; padding-left: 30px; }
 .doctype-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .doctype-list > li { border-bottom: 1px solid var(--line); padding-bottom: 8px; }

@@ -73,17 +73,18 @@ export function DocTypeEditor({
         {parts && <p className="small muted">After you save, the next form like this is read by itself.</p>}
         <label className="field">
           <span className="small">Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} />
+          <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="field">
-          <span className="small">Counts as</span>
+          <span className="small">What kind of evidence is it?</span>
           <select value={countsAs} onChange={(e) => setCountsAs(e.target.value as CountsAs)}>
             {COUNTS_AS.map((c) => (
               <option key={c} value={c}>{COUNTS_AS_LABELS[c]}</option>
             ))}
           </select>
+          <span className="small muted">For your own sorting. Entries of this kind are kept as a record; they don't count towards an ARCP minimum.</span>
         </label>
-        <h6 className="small">Fields ({fields.length})</h6>
+        <h6 className="small">Headings on the form ({fields.length})</h6>
         {fields.length === 0 ? (
           <p className="small warn">No headings were found. This PDF may not be a form the app can learn.</p>
         ) : (
@@ -115,7 +116,7 @@ export function DocTypeEditor({
             {saveLabel}
           </button>
           {onCancel && (
-            <button className="secondary" onClick={onCancel}>
+            <button onClick={onCancel}>
               {cancelLabel}
             </button>
           )}

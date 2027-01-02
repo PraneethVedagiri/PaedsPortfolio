@@ -201,6 +201,13 @@ export interface Settings extends BaseRecord {
 }
 
 /** The name to show for an entry's type: a saved document type's own name, or the type's label. */
-export function eventTypeLabel(ev: { type: EventType; docTypeName?: string }): string {
-  return ev.type === 'OTHER' && ev.docTypeName ? ev.docTypeName : EVENT_TYPE_LABELS[ev.type];
+export function eventTypeLabel(ev: { type: EventType; docTypeId?: string; docTypeName?: string }): string {
+  if (ev.type !== 'OTHER') return EVENT_TYPE_LABELS[ev.type];
+  return (ev.docTypeId && docTypeNames.get(ev.docTypeId)) || ev.docTypeName || EVENT_TYPE_LABELS[ev.type];
+}
+
+/** The current names of saved document types, so a renamed type shows its new name on old entries. */
+let docTypeNames = new Map<string, string>();
+export function setDocTypeNames(types: { id: string; name: string }[] | undefined): void {
+  docTypeNames = new Map((types ?? []).map((t) => [t.id, t.name]));
 }

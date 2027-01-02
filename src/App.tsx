@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayIso } from './domain/dates';
+import { setDocTypeNames } from './domain/types';
 import { capabilityCoverage, runGapCheck } from './domain/gapCheck';
 import { rulebookFor } from './rules';
 import { nowStamp } from './storage/storage';
@@ -118,6 +119,7 @@ export function App() {
     );
   }
   const settings = p.settings;
+  setDocTypeNames(settings?.documentTypes);
 
   return (
     <>

@@ -27,7 +27,7 @@ export function DateInput({ value, onChange, onBlur, className, ...rest }: Props
       autoComplete="off"
       placeholder="dd/mm/yyyy"
       className={[className, 'date-input', bad ? 'invalid' : ''].filter(Boolean).join(' ')}
-      aria-invalid={bad || undefined}
+      aria-invalid={bad || rest['aria-invalid'] || undefined}
       value={text}
       onChange={(e) => {
         const t = e.target.value;
@@ -45,6 +45,8 @@ export function DateInput({ value, onChange, onBlur, className, ...rest }: Props
         const iso = parseUkDate(text);
         if (iso) setText(toUkNumeric(iso));
         setBad(!!text.trim() && !iso);
+        // A date that doesn't read as one must not leave the last good date behind it.
+        if (text.trim() && !iso && value) onChange({ target: { value: '' } });
         onBlur?.(e);
       }}
     />

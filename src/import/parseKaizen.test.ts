@@ -122,6 +122,14 @@ describe('single-form exports', () => {
     expect(r.events[0].warnings.join(' ')).toMatch(/file name/);
   });
 
+  it('keeps a one-form download of an unknown form as one entry, even with a "Feedback" heading inside', () => {
+    const r = parseKaizen([['2023 Progress+ Made-up Teaching Observation', 'Date: 2 DEC, 2026', 'Supervisor Feedback', 'Made-up text.']], {
+      fileName: '2023_Progress+_Made-up_Teaching_Observation_2026_12_16.pdf',
+    });
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].type).toBeUndefined();
+  });
+
   it('does not treat curriculum lines as form titles', () => {
     const r = parseKaizen([['2023 RCPCH Progress+ Curriculum Core Level Learning outcomes', '2023 Progress+ Core Level Domain 04 Key Capabilities']]);
     expect(r.events).toHaveLength(0);
