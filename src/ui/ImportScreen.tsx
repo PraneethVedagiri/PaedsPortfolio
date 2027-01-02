@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DateInput } from './DateInput';
-import { formatDate, isValidIsoDate } from '../domain/dates';
+import { formatDate, isValidIsoDate, toUkNumeric } from '../domain/dates';
 import {
   EVENT_TYPE_LABELS,
   EVENT_TYPES,
@@ -12,6 +12,7 @@ import {
 } from '../domain/types';
 import { importKey, parseKaizen, type ParsedEvent, type ParseResult } from '../import/parseKaizen';
 import { readPdfLines } from '../import/pdfText';
+import { entryPrints, matchStrength } from '../import/fingerprint';
 import { applyDecisions, detect, Placeholders, type Decision, type Finding } from '../privacy/guard';
 import { newId, nowStamp } from '../storage/storage';
 import { Icon } from './Icon';
@@ -43,8 +44,13 @@ interface Item {
   type?: EventType;
   date?: string;
   /** 'saved': already in the portfolio. 'batch': the same entry is in an earlier file of this
-   * import. 'seen': from a file imported before, but left out then (no type or date). */
+   * import. 'seen': left out at an earlier import. */
   duplicate?: 'saved' | 'batch' | 'seen';
+  /** One-way fingerprints of the entry as read from the PDF. */
+  prints: string[];
+  /** An entry of the same type on the same date is already in the portfolio, but it could not be
+   * matched for certain (for example, one typed in by hand). Shown, but not ticked. */
+  maybeHave?: boolean;
   texts: TextState[];
   /** "Leave out the text": keep the entry without any free text. */
   dropTexts: boolean;
@@ -76,30 +82,58 @@ export async function fileHash(data: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** What this import knows about entries already seen, to recognise them again. */
+interface Known {
+  keys: Set<string>;
+  prints: Set<string>;
+  leftOut: Set<string>;
+  /** "TYPE|date" of every event in the portfolio. */
+  typeDates: Set<string>;
+}
+
 function buildItems(
   result: ParseResult,
+  prints: string[][],
   fileName: string,
   fileNo: number,
-  existing: Set<string>,
+  known: Known,
   inBatch: Set<string>,
   knownNames: string[],
   allowList: string[],
   importedBefore: boolean,
 ): Item[] {
-  return result.events.map((parsed) => {
-    // Only an entry whose type and date are known can be matched with another.
+  return result.events.map((parsed, n) => {
+    const p = prints[n];
+    // Losing evidence is worse than a duplicate: an entry is only hidden as a duplicate on strong
+    // evidence (see import/fingerprint.ts). A weaker match is shown unticked, and can be ticked.
     const k = parsed.type && parsed.date ? importKey(parsed) : undefined;
-    const dup = k && existing.has(k) ? 'saved' : k && inBatch.has(k) ? 'batch' : !k && importedBefore ? 'seen' : undefined;
-    if (k) inBatch.add(k);
+    // An entry imported before fingerprints were kept is only known by its key, which two
+    // different entries can share, so it counts as a possible match.
+    const saved = matchStrength(p, known.prints) ?? (k && known.keys.has(k) ? 'maybe' : undefined);
+    const earlier = matchStrength(p, inBatch);
+    const leftOut = matchStrength(p, known.leftOut);
+    const dup: Item['duplicate'] =
+      saved === 'sure'
+        ? 'saved'
+        : earlier === 'sure'
+          ? 'batch'
+          : leftOut === 'sure' || leftOut === 'weak' || (!k && importedBefore && !saved && !earlier)
+            ? 'seen'
+            : undefined;
+    p.forEach((x) => inBatch.add(x));
+    const maybeHave =
+      !dup && (saved === 'maybe' || earlier === 'maybe' || (!!k && known.typeDates.has(`${parsed.type}|${parsed.date}`)));
     const strict = strictFor(parsed.type);
     return {
       parsed,
+      prints: p,
       key: `${fileNo}-${parsed.index}`,
       fileName,
-      include: !!parsed.type && !!parsed.date && !dup,
+      include: !!parsed.type && !!parsed.date && !dup && !maybeHave,
       type: parsed.type,
       date: parsed.date,
       duplicate: dup,
+      maybeHave,
       dropTexts: false,
       checked: false,
       texts: parsed.texts.map((t) => {
@@ -136,6 +170,7 @@ function Highlighted({ raw: text, findings, decisions, ph }: TextState & { ph: P
   return <p className="guard-text">{parts}</p>;
 }
 
+
 export function ImportScreen({ settings, records, onImport, onDirtyChange }: Props) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -144,10 +179,15 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
   const [showDuplicates, setShowDuplicates] = useState(false);
   useEffect(() => onDirtyChange?.(result !== null), [result, onDirtyChange]);
 
-  const existingKeys = useMemo(
-    () => new Set(records.filter((r): r is EvidenceEvent => r.kind === 'event' && !!r.importKey).map((r) => r.importKey!)),
-    [records],
-  );
+  const known = useMemo<Known>(() => {
+    const events = records.filter((r): r is EvidenceEvent => r.kind === 'event');
+    return {
+      keys: new Set(events.filter((r) => r.importKey).map((r) => r.importKey!)),
+      prints: new Set(events.flatMap((r) => r.importPrints ?? [])),
+      leftOut: new Set(settings?.leftOutPrints ?? []),
+      typeDates: new Set(events.map((r) => `${r.type}|${r.date}`)),
+    };
+  }, [records, settings?.leftOutPrints]);
 
   /** Reads one or more PDFs on this device and adds their entries to the review. The same file
    * chosen twice is read once, and an entry already in the portfolio or in an earlier file of
@@ -157,7 +197,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
     setBusy(true);
     const notes: string[] = [];
     const batch: Batch = result ?? { namesForGuard: [], hashes: [], files: [] };
-    const reads: { name: string; fileNo: number; parsed: ParseResult; before: boolean }[] = [];
+    const reads: { name: string; fileNo: number; parsed: ParseResult; prints: string[][]; before: boolean }[] = [];
     let importedBefore = 0;
     const prior = new Map((settings?.importedFiles ?? []).map((f) => [f.hash, f]));
     try {
@@ -177,10 +217,14 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
             continue;
           }
           const before = prior.get(hash);
-          if (before) importedBefore++;
+          if (before) {
+            importedBefore++;
+            notes.push(`${file.name} was imported before, on ${toUkNumeric(before.importedAt.slice(0, 10))}.`);
+          }
+          const prints = await Promise.all(parsed.events.map((ev) => entryPrints(ev)));
           batch.hashes.push(hash);
           batch.files.push(file.name);
-          reads.push({ name: file.name, fileNo: batch.hashes.length, parsed, before: !!before });
+          reads.push({ name: file.name, fileNo: batch.hashes.length, parsed, prints, before: !!before });
         } catch (e) {
           notes.push(`Could not read ${file.name}: ${(e as Error).message}`);
         }
@@ -196,10 +240,10 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       for (const r of reads) {
         if (r.parsed.generatedOn && (!batch.generatedOn || r.parsed.generatedOn > batch.generatedOn)) batch.generatedOn = r.parsed.generatedOn;
       }
-      const inBatch = new Set(items.map((x) => importKey({ ...x.parsed, type: x.type, date: x.date })));
+      const inBatch = new Set(items.flatMap((x) => x.prints));
       const allow = settings?.guardAllowList ?? [];
       const added: Item[] = [];
-      for (const r of reads) added.push(...buildItems(r.parsed, r.name, r.fileNo, existingKeys, inBatch, batch.namesForGuard, allow, r.before));
+      for (const r of reads) added.push(...buildItems(r.parsed, r.prints, r.name, r.fileNo, known, inBatch, batch.namesForGuard, allow, r.before));
       setResult({ ...batch });
       // Names from the new files are also looked for in entries already on screen. Decisions
       // already made on an alert are kept.
@@ -217,15 +261,17 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
       });
       setItems((xs) => [...xs.map(recheck), ...added]);
       const fresh = added.filter((x) => !x.duplicate).length;
-      const dupes = added.length - fresh;
+      const have = added.filter((x) => x.duplicate === 'saved').length;
+      const twice = added.filter((x) => x.duplicate === 'batch').length;
+      const leftBefore = added.filter((x) => x.duplicate === 'seen').length;
+      const which = reads.length === 1 ? 'this file' : `these ${reads.length} files`;
       setStatus(
         [
-          fresh
-            ? `Read ${reads.length} ${reads.length === 1 ? 'file' : 'files'} on this device.`
-            : `No new entries in ${reads.length === 1 ? 'this file' : `these ${reads.length} files`}.`,
-          dupes ? `${dupes} ${dupes === 1 ? 'entry you already have is' : 'entries you already have are'} hidden.` : '',
-          importedBefore ? `${importedBefore} of the files ${importedBefore === 1 ? 'was' : 'were'} imported before.` : '',
-
+          fresh ? `Read ${reads.length} ${reads.length === 1 ? 'file' : 'files'} on this device.` : `Nothing new in ${which}.`,
+          have ? `${have} ${have === 1 ? 'entry is' : 'entries are'} already in your portfolio.` : '',
+          twice ? `${twice} ${twice === 1 ? 'entry appears' : 'entries appear'} twice in this import.` : '',
+          leftBefore ? `${leftBefore} ${leftBefore === 1 ? 'entry was' : 'entries were'} left out last time.` : '',
+          have + twice + leftBefore ? `${have + twice + leftBefore === 1 ? 'It is' : 'They are'} hidden.` : '',
           ...notes,
         ]
           .filter(Boolean)
@@ -309,6 +355,7 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
         assessorIsConsultant: p.assessorIsConsultant,
         origin: 'pdf',
         importKey: importKey({ ...p, type: item.type, date: item.date }),
+        importPrints: item.prints,
         texts,
       };
       if (item.type === 'DOPS') {
@@ -330,6 +377,10 @@ export function ImportScreen({ settings, records, onImport, onDirtyChange }: Pro
         ...(settings?.importedFiles ?? []).filter((f) => !result?.hashes.includes(f.hash)),
         ...(result?.hashes ?? []).map((hash) => ({ hash, importedAt: nowStamp() })),
       ].slice(-200),
+      // Entries looked at and left out, so they stay hidden in a later import. Fingerprints only.
+      leftOutPrints: [
+        ...new Set([...(settings?.leftOutPrints ?? []), ...items.filter((x) => !x.include && !x.duplicate).flatMap((x) => x.prints)]),
+      ].slice(-3000),
     });
     setResult(null);
     setShowDuplicates(false);
@@ -614,8 +665,9 @@ function rowSummary(item: Item): string {
 /** The status chip on a row: what the entry still needs, or why it is not being imported. */
 function statusChip(item: Item): { text: string; cls: string } {
   if (item.duplicate === 'saved') return { text: 'Already imported', cls: 'muted' };
-  if (item.duplicate === 'batch') return { text: 'In an earlier file', cls: 'muted' };
+  if (item.duplicate === 'batch') return { text: 'Also earlier in this import', cls: 'muted' };
   if (item.duplicate === 'seen') return { text: 'Left out last time', cls: 'muted' };
+  if (!item.include && item.maybeHave) return { text: 'You may have this already', cls: 'muted' };
   if (!item.include) return { text: 'Not importing', cls: 'muted' };
   if (!item.type && !isValidIsoDate(item.date)) return { text: 'Choose type and date', cls: 'check' };
   if (!item.type) return { text: 'Choose type', cls: 'check' };
@@ -667,7 +719,9 @@ function ReviewRow({
           className="row-tick"
           checked={item.include}
           aria-label={`Import ${typeLabel}, ${dateLabel}`}
-          onChange={(e) => onChange({ include: e.target.checked })}
+          // A hidden row (already imported, repeated, or left out) can still be ticked back in, so
+          // an entry wrongly taken for one already held is never lost.
+          onChange={(e) => onChange(e.target.checked && item.duplicate ? { include: true, duplicate: undefined } : { include: e.target.checked })}
         />
         <h4 className="row-title">
           <button
