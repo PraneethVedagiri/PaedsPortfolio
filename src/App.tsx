@@ -199,6 +199,9 @@ export function App() {
             settings={settings}
             records={p.records}
             onDirtyChange={(d) => setDirty(d ? 'an import in progress' : null)}
+            onSaveDocType={async (type) => {
+              await p.saveSettings({ ...settings, documentTypes: [...(settings.documentTypes ?? []), type] });
+            }}
             onImport={async (rs, patch) => {
               await p.putRecords(rs);
               await p.saveSettings({ ...settings, ...patch });

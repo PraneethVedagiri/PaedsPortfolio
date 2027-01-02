@@ -117,8 +117,9 @@ function matchTitle(line: string): { type?: EventType; unseen?: boolean } | null
   // Kaizen's single-form exports start with "<year> Progress+ <form name>".
   const m = PROGRESS_TITLE_RE.exec(line);
   if (m) {
-    const type = typeFromFormName(m[1]);
-    if (type) return { type };
+    // A form name no rule knows is still a form's title: the start of an entry of unknown type,
+    // which a document type the trainee teaches the app can read.
+    return { type: typeFromFormName(m[1]) };
   }
   return null;
 }

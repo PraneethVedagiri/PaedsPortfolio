@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatDate } from '../domain/dates';
 import { STATUS_LABELS, type CoverageReport, type GapReport, type GapStatus, type RequirementResult } from '../domain/gapCheck';
 import { buildGapSummary } from '../domain/gapSummary';
-import { EVENT_TYPE_LABELS, type Settings } from '../domain/types';
+import { eventTypeLabel, type Settings } from '../domain/types';
 import type { RequirementGroup, Rulebook } from '../rules/types';
 import type { Tab } from '../App';
 import { Icon, type IconName } from './Icon';
@@ -220,7 +220,7 @@ export function DashboardScreen({ settings, rulebook, report, coverage, hasEntri
             <ul>
               {report.concerns.map(({ event }) => (
                 <li key={event.id}>
-                  {EVENT_TYPE_LABELS[event.type]}, {formatDate(event.date)}
+                  {eventTypeLabel(event)}, {formatDate(event.date)}
                 </li>
               ))}
             </ul>
